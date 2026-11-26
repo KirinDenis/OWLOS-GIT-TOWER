@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record fixtures</title>
+<style>
+  body { margin: 0; padding: 16px; background: #03081a; color: #eaf7ff; font: 13px/1.5 Consolas, ui-monospace, monospace; }
+  input, button { font: inherit; }
+  pre { white-space: pre-wrap; color: #a5c6e2; }
+</style>
+</head>
+<body>
+<p>Records one repository's real GitHub answers into fixtures/ through tools/serve.ps1, emails and patches taken out.
+What was recorded before is replayed, not asked again, so a run cut by the hour's limit goes on after it.
+Open as record.html?repo=owner/name.</p>
+<pre id="out"></pre>
+<script type="module">
+import { parseRepo } from '../src/data/repo.js';
+import { githubSource } from '../src/data/github.js';
+import { memoryCache } from '../src/data/cache.js';
+import { startLoading } from '../src/data/load.js';
+import { loadFixtures, fixtureFetch, scrub, fileName } from '../tests/fixture-fetch.js';
+
+const out = document.getElementById('out');
+const say = (t) => {
+  out.textContent = `${t}\n${out.textContent}`.slice(0, 20000);
+};
+const repo = parseRepo(new URLSearchParams(location.search).get('repo'));
+if (!repo) {
+  say('no ?repo=owner/name');
+} else {
+  const dir = `../fixtures/${repo.owner}/${repo.name}`;
+  const index = await loadFixtures(dir);
+  const replay = fixtureFetch(dir, index);
+  let fresh = 0;
+  const recording = async (url, init) => {
+    const path = url.replace('https://api.github.com', '');
+    if (index[path]) {
+      return replay(url, init);
+    }
+    const plain = { ...init, headers: { ...init.headers } };
+    delete plain.headers['If-None-Match'];
+    const res = await fetch(url, plain);
+    const keep = {};
+    for (const h of ['link', 'etag']) {
+      if (res.headers.get(h)) {
+        keep[h] = res.headers.get(h);
+      }
+    }
+    const text = await res.text();
+    if (res.status === 200) {
+      const file = fileName(path);
+      const rec = { status: res.status, headers: keep, body: scrub(JSON.parse(text)) };
+      const put = await fetch(`/fixtures/${repo.owner}/${repo.name}/${file}`, { method: 'POST', body: JSON.stringify(rec) });
+      if (!put.ok) {
+        throw new Error(`the server did not keep ${file}: ${put.status}`);
+      }
+      index[path] = file;
+      await fetch(`/fixtures/${repo.owner}/${repo.name}/index.json`, { method: 'POST', body: JSON.stringify(index, null, 1) });
+      fresh++;
+    }
+    say(`${res.status} ${path} (left ${res.headers.get('x-ratelimit-remaining')})`);
+    return new Response(text, { status: res.status, headers: res.headers });
+  };
+  const source = githubSource({ owner: repo.owner, name: repo.name, fetch: recording, cache: memoryCache() });
+  const run = startLoading(source, {
+    cache: memoryCache(),
+    onChange: (model, st) => {
+      document.title = `${st.phase} ${st.detailDone}/${st.detailTotal}`;
+      window.recordState = { phase: st.phase, words: st.words, fresh, waiting: st.waiting, error: st.error, commits: model.commits.length,
+        detail: st.detailDone, coarse: `${st.coarseDone}/${st.coarseTotal}`, remaining: st.budget.remaining };
+    },
+  });
+  window.recordRun = run;
+}
+</script>
+</body>
+</html>

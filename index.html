@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OWLOS Git Tower</title>
+<meta name="description" content="Paste a link to a public GitHub repository and watch its history grow as a tower of time.">
+<style>
+  :root {
+    --bg0: #03081a; --bg1: #0a1a36; --panel: #0b2142; --line: #1d4a78;
+    --prim: #5ce1ff; --focus: #eaf7ff; --dim: #a5c6e2; --warn: #ffb848; --bad: #ff6070; --good: #7dffa8;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: var(--bg0); }
+  body {
+    margin: 0; color: var(--focus); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(1400px 700px at 50% -10%, var(--bg1), var(--bg0)) fixed;
+  }
+  a { color: var(--prim); }
+  button, input, select { font: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  html, body { height: 100%; overflow: hidden; }
+  body { overscroll-behavior: none; }
+
+  /* the picture is the page: the whole screen, everything else laid over it */
+  #towerview.fill { position: fixed; inset: 0; z-index: 0; display: block; min-height: 0; }
+  #towerview.fill .towerstage { position: absolute; inset: 0; }
+  #towerview.fill canvas { touch-action: none; }
+  .glassy { background: rgba(6, 20, 44, .8); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 6px; }
+
+  /* the bar on top: the name, the repository, what it is doing, the video and the settings */
+  .bar { position: fixed; left: 0; right: 0; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 8px 12px; pointer-events: none; }
+  .bar > * { pointer-events: auto; }
+  .brand { flex: none; color: var(--focus); font: 700 15px var(--mono); letter-spacing: 1px; text-decoration: none; text-shadow: 0 0 6px #03081a; }
+  .brand span { color: var(--prim); }
+  #go { display: flex; gap: 6px; flex: 0 1 380px; min-width: 0; }
+  #repo, #hellorepo, #token {
+    flex: 1 1 auto; min-width: 0; padding: 6px 10px; color: var(--focus); background: rgba(3, 8, 26, .78); border: 1px solid var(--line);
+    border-radius: 4px; font: 400 14px var(--mono);
+  }
+  #repo:focus, #hellorepo:focus, #token:focus { border-color: var(--prim); outline: none; }
+  .btn {
+    flex: none; padding: 6px 14px; color: #03081a; background: var(--prim); border: 0; border-radius: 4px; font: 700 12px var(--mono); letter-spacing: 1.5px; cursor: pointer;
+  }
+  .btn:hover { box-shadow: 0 0 12px rgba(92, 225, 255, .5); }
+  .ghost {
+    flex: none; padding: 6px 12px; color: var(--prim); background: rgba(3, 8, 26, .78); border: 1px solid var(--line); border-radius: 4px;
+    font: 700 12px var(--mono); letter-spacing: 1.5px; cursor: pointer;
+  }
+  .ghost:hover, .ghost[aria-expanded="true"] { border-color: var(--prim); color: var(--focus); }
+  .status { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dim); font: 400 12px var(--mono); text-shadow: 0 0 4px #03081a; }
+  .status b { color: var(--focus); font-weight: 600; }
+  .chip { flex: none; padding: 3px 9px; color: var(--warn); background: rgba(3, 8, 26, .78); border: 1px solid var(--warn); border-radius: 12px; font: 700 11px var(--mono); letter-spacing: 1px; cursor: pointer; }
+  .spacer { flex: 1 1 auto; }
+  .bar #showall { flex: none; width: auto; margin: 0; padding: 6px 12px; }
+
+  /* the first visit: one thing to do */
+  .hello { position: fixed; left: 50%; top: 46%; z-index: 15; width: min(560px, calc(100vw - 32px)); padding: 22px 22px 18px; transform: translate(-50%, -50%); }
+  .hello h1 { margin: 0 0 6px; font: 700 24px var(--mono); letter-spacing: 1px; }
+  .hello h1 span { color: var(--prim); }
+  .hello p { margin: 0 0 12px; color: var(--dim); }
+  #hellogo { display: flex; gap: 8px; }
+  #hellogo .btn { padding: 8px 18px; font-size: 13px; }
+  .examples { margin: 10px 0 0 !important; font: 400 12px var(--mono); }
+  .examples a { margin-right: 10px; }
+  .steps { margin: 14px 0 0; padding: 12px 0 0 20px; border-top: 1px solid rgba(29, 74, 120, .55); color: var(--dim); font-size: 13px; }
+  .steps li { margin: 0 0 4px; }
+  .steps b { color: var(--focus); }
+  .hellobad { color: var(--bad) !important; }
+
+  /* more requests than GitHub gives a page without a key: a token, or wait */
+  .ask { position: fixed; left: 50%; bottom: 96px; z-index: 18; width: min(540px, calc(100vw - 24px)); padding: 14px 16px; transform: translateX(-50%); font-size: 14px; color: var(--dim); }
+  .ask p { margin: 0 0 8px; }
+  .ask b { color: var(--focus); }
+  .ask .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .ask small { display: block; margin-top: 8px; font-size: 12px; line-height: 1.45; }
+  #tokenform { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+  #tokenform label { width: 100%; font-size: 12px; }
+
+  /* the commit held, top right */
+  #commit { position: fixed; right: 12px; top: 54px; z-index: 12; width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 190px); overflow-y: auto; margin: 0; }
+  #commit.histcommit { background: rgba(6, 20, 44, .86); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+
+  /* what the page says for a moment: the video made, a message */
+  .toast { position: fixed; left: 50%; bottom: 96px; z-index: 19; max-width: calc(100vw - 24px); padding: 8px 14px; transform: translateX(-50%); color: var(--dim); font: 400 13px var(--mono); }
+  .toast a { font-weight: 700; }
+  .toast button { margin-left: 10px; padding: 0 6px; color: var(--dim); background: none; border: 0; font: 700 13px var(--mono); cursor: pointer; }
+
+  /* the settings: everything fine, by its catalogue, out of the way */
+  .settings {
+    position: fixed; right: 0; top: 0; bottom: 0; z-index: 30; width: min(380px, 100vw); overflow-y: auto; padding: 12px 16px 24px; font-size: 14px;
+    border-radius: 0; border-width: 0 0 0 1px; background: rgba(6, 18, 40, .93); scrollbar-width: thin; scrollbar-color: #2c6a9c transparent;
+  }
+  .settings > header { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+  .settings h2 { margin: 0; font: 700 14px var(--mono); letter-spacing: 2px; color: var(--focus); }
+  .settings details { border-top: 1px solid rgba(29, 74, 120, .55); }
+  .settings summary { padding: 9px 0; color: var(--prim); font: 700 12px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; cursor: pointer; }
+  .settings summary:hover { color: var(--focus); }
+  .settings details > div { padding: 0 0 12px; color: var(--dim); }
+  .settings .opt { display: block; margin: 6px 0; }
+  .settings .opt small { display: block; margin-left: 22px; font-size: 12px; opacity: .85; }
+  .settings p { margin: 0 0 8px; }
+  .settings ol, .settings ul { margin: 4px 0 0; padding-left: 18px; }
+  .settings li { margin: 0 0 6px; }
+  .settings b { color: var(--focus); }
+
+  /* the tower's own controls laid over the picture: the ways on the left, the time at the bottom */
+  #towerview.fill .towerviews { position: fixed; left: 12px; top: 50%; z-index: 10; transform: translateY(-50%); }
+  #towerview.fill .growbar {
+    position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 10; margin: 0; padding: 6px 10px; background: rgba(6, 20, 44, .72);
+    border: 1px solid var(--line); border-radius: 6px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  }
+  #towerview.fill .growhint { position: fixed; left: 12px; right: 12px; bottom: 54px; z-index: 9; margin: 0; pointer-events: none; text-shadow: 0 0 4px #03081a, 0 0 8px #03081a; }
+  #towerview.fill .towercaption { top: 46px; padding-left: 116px; padding-right: 370px; background: linear-gradient(to bottom, rgba(3, 8, 26, .7), rgba(3, 8, 26, 0)); }
+  .nohint #towerview.fill .growhint { display: none; }
+  .nocaption .towercaption { display: none; }
+  .towerlabels.nolabels .towerfloor, .towerlabels.nolabels .towerpart { display: none; }
+  /* a person's name in the air beside the spine, in their colour */
+  .towername {
+    position: absolute; left: 0; top: 0; padding: 1px 6px; white-space: nowrap; pointer-events: none; font: 700 12px var(--mono);
+    background: rgba(3, 8, 26, .55); border-radius: 3px; text-shadow: 0 0 4px #03081a; will-change: transform, opacity;
+  }
+  .look .opt { display: grid; grid-template-columns: 1fr 130px 34px; align-items: center; gap: 0 8px; }
+  .look .opt small { grid-column: 1 / -1; margin-left: 0; }
+  .look .opt:has(input[type="checkbox"]), .look .opt:has(input[type="color"]) { display: block; }
+  .look output { color: var(--focus); font: 400 12px var(--mono); text-align: right; }
+  .look input[type="range"] { width: 100%; accent-color: var(--prim); }
+  .settings input[type="color"] { width: 38px; height: 22px; padding: 0; margin-left: 8px; vertical-align: middle; background: none; border: 1px solid var(--line); }
+  .optrow { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .partcolours { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; font: 400 12px var(--mono); }
+  .partcolours input { margin: 0; }
+  .people { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; }
+  .people button {
+    display: flex; align-items: center; gap: 8px; padding: 3px 6px; color: var(--dim); background: none; border: 1px solid transparent; border-radius: 4px;
+    font: 400 12px var(--mono); text-align: left; cursor: pointer;
+  }
+  .people button:hover { border-color: var(--line); color: var(--focus); }
+  .people button[aria-pressed="true"] { border-color: var(--prim); color: var(--focus); background: rgba(92, 225, 255, .1); }
+  .people button i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .people button span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .people button small { flex: none; }
+  .bare #towerview.fill .growbar, .bare #towerview.fill .towerviews, .bare #towerview.fill .growhint { display: none; }
+  @media (max-width: 860px) {
+    #towerview.fill .towercaption { padding-left: 14px; padding-right: 14px; top: 88px; }
+    .bar { flex-wrap: wrap; }
+    #go { flex: 1 1 100%; order: 5; }
+    .status { order: 6; flex: 1 1 100%; }
+    #commit { top: auto; bottom: 120px; max-height: 40vh; }
+  }
+  @media (max-width: 560px) {
+    .brand { font-size: 13px; }
+    .bar { gap: 6px 8px; padding: 6px 8px; }
+    .bar #go { display: none; }                      /* on a phone the name leads back to the start for another one */
+    .bar .btn, .bar .ghost { padding: 5px 9px; font-size: 11px; letter-spacing: 1px; }
+    #towerview.fill .towercaption { top: 86px; }
+    #towerview.fill .towerviews { top: auto; bottom: 58px; left: 8px; right: 8px; transform: none; flex-direction: row; flex-wrap: wrap; }
+    #towerview.fill .growhint { display: none; }
+    #towerview.fill .growbar { left: 8px; right: 8px; bottom: 8px; }
+    #commit { bottom: 150px; }
+    .ask, .toast { bottom: 150px; }
+  }
+  .menuhead { margin: 0 0 6px; color: var(--dim); font: 400 11px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; }
+  #about { margin: 0 0 10px; }
+  #about a { font: 700 15px var(--mono); text-decoration: none; }
+  #about span { color: var(--dim); }
+  /* the commit held or in focus on the tower: its words, its link, its files */
+  .histcommit { margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--prim); border-radius: 4px; background: rgba(92, 225, 255, .05); }
+  .histcommit .menuhead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .histcommit .heat { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .histcommit .when { color: var(--dim); font: 400 11px var(--mono); }
+  .histcommit .words { margin: 4px 0; color: var(--focus); line-height: 1.4; overflow-wrap: anywhere; }
+  .histcommit .go { display: inline-block; margin: 4px 0 6px; color: var(--prim); font: 700 12px var(--mono); letter-spacing: 1px; }
+  .histcommit ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 220px; overflow-y: auto; font: 400 11px var(--mono); }
+  .histcommit li { display: flex; align-items: center; gap: 6px; padding: 1px 0; color: var(--dim); }
+  .histcommit li i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  .histcommit li a, .histcommit li span.path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--focus); }
+  .histcommit li small { flex: none; color: var(--dim); }
+  .heatkey { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; color: var(--dim); font: 400 11px var(--mono); }
+  .heatkey b { flex: 1 1 auto; height: 8px; border-radius: 4px; }
+  .heatkey i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .histcommit .more { color: var(--dim); font: 400 11px var(--mono); }
+  #state p { margin: 0 0 6px; color: var(--dim); }
+  #state b { color: var(--focus); font-weight: 600; }
+  .bad { color: var(--bad) !important; }
+  #versions { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; max-height: 210px; overflow-y: auto; scrollbar-width: thin; }
+  #versions button, .histparts button {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; color: var(--dim); background: rgba(3, 8, 26, .6); border: 1px solid var(--line);
+    border-radius: 4px; font: 400 12px var(--mono); cursor: pointer;
+  }
+  #versions button:hover, .histparts button:hover { color: var(--focus); border-color: var(--prim); }
+  #versions button[aria-pressed="true"], .histparts button[aria-pressed="true"] { color: var(--focus); border-color: var(--prim); background: rgba(92, 225, 255, .12); }
+  .histparts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 0; color: var(--dim); font: 400 11px var(--mono); letter-spacing: 1px; }
+  .histparts span { margin-right: 4px; }
+  .histparts button i { width: 8px; height: 8px; border-radius: 2px; }
+  .histall, .histsave {
+    display: block; width: 100%; margin: 10px 0 0; padding: 6px 10px; color: #03081a; background: var(--prim); border: 0; border-radius: 4px;
+    font: 700 12px var(--mono); letter-spacing: 1.5px; cursor: pointer;
+  }
+  .histsave { color: var(--prim); background: none; border: 1px solid var(--line); }
+  .histsave:hover { border-color: var(--prim); }
+  #ways { color: var(--dim); font-size: 13px; }
+  #ways ol { margin: 6px 0 0; padding-left: 18px; }
+  #ways li { margin: 0 0 8px; }
+  #ways b { color: var(--focus); }
+  #tokenform { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+  #token { flex: 1 1 160px; min-width: 0; padding: 4px 8px; color: var(--focus); background: rgba(3, 8, 26, .7); border: 1px solid var(--line); border-radius: 4px; font: 400 12px var(--mono); }
+  #tokenform label { width: 100%; font-size: 12px; }
+  #tokenform button, #forget { padding: 4px 10px; color: var(--prim); background: none; border: 1px solid var(--line); border-radius: 4px; font: 700 12px var(--mono); cursor: pointer; }
+  #tokenwords { color: var(--warn); }
+  .filmrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; color: var(--dim); font: 400 13px var(--mono); }
+  .filmrow select { padding: 2px 6px; color: var(--focus); background: rgba(3, 8, 26, .7); border: 1px solid var(--line); border-radius: 4px; font: 400 12px var(--mono); }
+  #filmwords { margin: 8px 0 0; color: var(--dim); font-size: 13px; }
+  #filmwords a { font: 700 13px var(--mono); }
+  .filming::after {
+    content: attr(data-words); position: absolute; inset: 0; display: grid; place-items: center; color: var(--prim); background: rgba(3, 8, 26, .82);
+    font: 700 14px var(--mono); letter-spacing: 2px;
+  }
+
+  /* the tower (tower.js): the words laid over the WebGL picture, as on the radar's site */
+  #towerview { position: relative; min-height: 320px; overflow: clip; }   /* a name of a part far off when close: cut, the page does not widen */
+  #towerview.loading::before { content: "LOADING THE TOWER"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font: 400 12px var(--mono); letter-spacing: 2px; }
+  #towerview canvas { display: block; width: 100%; touch-action: pan-y; cursor: grab; }
+  #towerview canvas:active { cursor: grabbing; }
+  .nogl { color: var(--warn); }
+  .towerlabels { position: absolute; left: 0; top: 0; width: 100%; height: 0; pointer-events: none; }
+  .towerpart, .towerfloor {
+    position: absolute; left: 0; top: 0; white-space: nowrap; font: 400 11px var(--mono); text-shadow: 0 0 4px #03081a, 0 0 8px #03081a; will-change: transform;
+    pointer-events: auto; cursor: pointer; background: none; border: 0; padding: 2px 4px;
+  }
+  .towerpart { display: flex; align-items: center; gap: 5px; color: var(--focus); }
+  .towerpart.off { opacity: .35; }
+  .towerpart i { width: 8px; height: 8px; border-radius: 2px; }
+  .towerpart small { color: var(--dim); font-size: 10px; }
+  .towerfloor { color: var(--dim); padding-right: 6px; transition: opacity .4s; }
+  .towerfloor.now { color: var(--prim); font-weight: 700; }
+  .towerfloor:hover, .towerpart:hover { color: var(--prim); }
+  .towercaption {
+    position: absolute; left: 0; right: 0; top: 0; padding: 10px 14px 18px; pointer-events: none; font-size: 13px; line-height: 1.45;
+    background: linear-gradient(to bottom, rgba(3, 8, 26, .88), rgba(3, 8, 26, 0));
+  }
+  .towercaption:empty { display: none; }
+  .tcwhen { color: var(--dim); font: 400 11px var(--mono); letter-spacing: 1px; }
+  .tcwords { color: var(--focus); max-width: 52em; }
+  .tcparts { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 3px; color: var(--dim); font: 400 11px var(--mono); }
+  .tcparts span { display: inline-flex; align-items: center; gap: 5px; }
+  .tcparts i { width: 8px; height: 8px; border-radius: 2px; }
+  .tcdoubt { font-style: italic; opacity: .85; }
+  .growbar { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; color: var(--dim); font: 400 12px var(--mono); }
+  .growbar button {
+    flex: none; min-width: 96px; padding: 3px 8px; color: var(--prim); background: rgba(3, 8, 26, .6); border: 1px solid var(--line);
+    border-radius: 4px; font: 700 12px var(--mono); cursor: pointer;
+  }
+  .growbar button:hover { border-color: var(--prim); }
+  .growbar input { flex: 1 1 auto; min-width: 0; accent-color: var(--prim); }
+  .growwhen { flex: none; white-space: nowrap; }
+  .growhint { margin: 6px 0 0; color: var(--dim); font: 400 11px var(--mono); opacity: .8; }
+  .growtip {
+    position: absolute; z-index: 2; max-width: 300px; padding: 4px 8px; pointer-events: none; color: var(--dim); background: #050e22; border: 1px solid var(--prim);
+    font: 400 12px var(--mono); white-space: normal;
+  }
+  /* the ways of looking at it: a column on the left of the picture, a row under it on a phone */
+  #towerview:not(.fill) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; }
+  .towerstage { position: relative; grid-column: 2; min-width: 0; overflow: clip; }   /* a floor's name far off: cut at the picture's edge */
+  .towerviews { grid-column: 1; grid-row: 1; align-self: center; display: flex; flex-direction: column; gap: 4px; }
+  #towerview .growbar, #towerview .growhint { grid-column: 1 / -1; }
+  .towerviews button {
+    display: flex; align-items: center; gap: 6px; min-width: 84px; padding: 4px 8px; color: var(--dim); background: rgba(3, 8, 26, .72);
+    border: 1px solid var(--line); border-radius: 4px; font: 700 11px var(--mono); letter-spacing: 1px; cursor: pointer; text-align: left;
+  }
+  .towerviews button b { color: var(--prim); opacity: .6; font-weight: 400; }
+  .towerviews button:hover { color: var(--focus); border-color: var(--prim); }
+  .towerviews button[aria-pressed="true"] { color: var(--prim); border-color: var(--prim); box-shadow: 0 0 8px rgba(92, 225, 255, .35); }
+  .towerviews button:focus-visible { outline: 2px solid var(--prim); outline-offset: 1px; }
+  .filming .towerviews { visibility: hidden; }   /* the film is made from the side */
+  @media (max-width: 560px) {
+    #towerview { grid-template-columns: minmax(0, 1fr); }
+    .towerstage { grid-column: 1; }
+    .towerviews { grid-row: 2; flex-direction: row; flex-wrap: wrap; margin-top: 8px; }
+    .towerviews button { min-width: 0; }
+  }
+  .growtip b { color: var(--focus); }
+  .growtip small { color: var(--dim); }
+  @media (max-width: 560px) { .towerpart small { display: none; } .towercaption { padding: 8px 10px 14px; font-size: 12px; } }
+
+</style>
+</head>
+<body>
+<div id="towerview" class="fill"></div>
+
+<header class="bar">
+  <a class="brand" href="./" title="OWLOS Git Tower">OWLOS <span>GIT TOWER</span></a>
+  <form id="go" hidden>
+    <input id="repo" type="text" placeholder="https://github.com/owner/name" aria-label="A GitHub repository's link" autocomplete="off" spellcheck="false">
+    <button class="btn" type="submit">SHOW</button>
+  </form>
+  <span id="status" class="status" aria-live="polite"></span>
+  <button id="askchip" class="chip" type="button" hidden>FASTER WITH A TOKEN</button>
+  <a id="closed" class="chip" href="https://github.com/kirindenis/OWLOS-GIT-TOWER#license" target="_blank" rel="noopener" hidden
+    title="A private repository: free for personal use; at work it needs a license, and its video carries a plaque">PRIVATE: FREE FOR PERSONAL USE</a>
+  <span class="spacer"></span>
+  <button id="showall" class="ghost" type="button" hidden>SHOW ALL AGAIN</button>
+  <button id="filmgo" class="btn" type="button" hidden>MAKE THE VIDEO</button>
+  <button id="opensettings" class="ghost" type="button" aria-expanded="false" aria-controls="settings">SETTINGS</button>
+</header>
+
+<section id="hello" class="hello glassy" hidden>
+  <h1>OWLOS <span>GIT TOWER</span></h1>
+  <p>Paste a link to a public GitHub repository and watch its history grow as a tower of time: every commit, every
+  file, every version, read straight from GitHub by this page. Nothing is sent anywhere else.</p>
+  <form id="hellogo">
+    <input id="hellorepo" type="text" placeholder="https://github.com/owner/name" aria-label="A GitHub repository's link" autocomplete="off" spellcheck="false">
+    <button class="btn" type="submit">SHOW</button>
+  </form>
+  <p id="hellowords" class="hellobad" hidden></p>
+  <p class="examples">For example: <a href="?repo=kirindenis/OWLOS-FLIGHT-RADAR">kirindenis/OWLOS-FLIGHT-RADAR</a> <a href="?repo=lukeed/clsx">lukeed/clsx</a></p>
+  <ol class="steps">
+    <li><b>Show</b> a repository: its tower starts growing at once.</li>
+    <li><b>Look</b> at it: the buttons on the left are the ways of looking, a click on the spine holds a commit.</li>
+    <li><b>Make the video</b> with the button on the top: it is made in this browser and saved as a file.</li>
+  </ol>
+</section>
+
+<section id="ask" class="ask glassy" hidden aria-labelledby="askhead">
+  <p class="menuhead" id="askhead">More than 60 requests an hour</p>
+  <p id="askwhy">GitHub answers a page without a key 60 times an hour, and this repository needs more.</p>
+  <p>Give it a <b>token</b> of your own for 5000 an hour, or <b>wait</b>: it goes on by itself, and everything it read
+  is kept in this browser.</p>
+  <form id="tokenform">
+    <input id="token" type="password" placeholder="github_pat_..." autocomplete="off" aria-label="Your GitHub token">
+    <button class="btn" type="submit">USE IT</button>
+    <button id="askwait" class="ghost" type="button">I WILL WAIT</button>
+    <label><input id="remember" type="checkbox"> keep it after this visit</label>
+  </form>
+  <p id="tokenwords"></p>
+  <small><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make a fine-grained
+  token on GitHub</a>: a short expiry, Repository access "Public repositories", no permissions. It is kept only in this
+  browser and sent only to api.github.com. Anyone who uses this browser could read it; delete it on GitHub when you are done.</small>
+</section>
+
+<aside id="commit" class="histcommit" hidden></aside>
+
+<div id="toast" class="toast glassy" hidden role="status"><span id="filmwords"></span><button id="toastx" type="button" aria-label="Close">x</button></div>
+
+<aside id="settings" class="settings glassy" hidden aria-label="Settings">
+  <header><h2>SETTINGS</h2><button id="closesettings" class="ghost" type="button">CLOSE</button></header>
+  <details open>
+    <summary>Repository</summary>
+    <div>
+      <div id="about"></div>
+      <div id="state"></div>
+      <button id="hold" class="histsave" type="button" hidden>STOP READING GITHUB</button>
+    </div>
+  </details>
+  <details>
+    <summary>Versions and parts</summary>
+    <div>
+      <p>A version or a part picked lights it alone; the same again brings everything back.</p>
+      <div id="versions"></div>
+      <div id="parts" class="histparts"></div>
+      <div id="heatkey" class="heatkey"></div>
+    </div>
+  </details>
+  <details>
+    <summary>Tower</summary>
+    <div>
+      <label class="opt"><input type="radio" name="width" value="birth" checked> Wide as the files
+        <small>A file stands out from the spine by when it came: the first files near it, the newest at the edge. The
+        tower widens as the repository grows, so its outline is the count of files over time.</small></label>
+      <label class="opt"><input type="radio" name="width" value="even"> Spread evenly
+        <small>The files spread over the whole floor by their names: a cylinder, the densest picture.</small></label>
+      <label class="opt"><input id="skin" type="checkbox" checked> The outline of the width
+        <small>A few faint lines up the tower where its files reach.</small></label>
+      <label class="opt"><input id="hintline" type="checkbox" checked> The hint line over the time bar</label>
+    </div>
+  </details>
+  <details>
+    <summary>Look</summary>
+    <div class="look">
+      <label class="opt">Glow <input type="range" data-opt="glow" min="0" max="2" step="0.05"><output></output>
+        <small>How much the light blooms round what is bright.</small></label>
+      <label class="opt">What glows <input type="range" data-opt="glowFrom" min="0.1" max="0.8" step="0.02"><output></output>
+        <small>From how bright a thing starts to bloom: lower, more of the tower glows.</small></label>
+      <label class="opt">The tower out of light <input type="range" data-opt="dim" min="0.08" max="0.9" step="0.02"><output></output>
+        <small>How bright the threads not lit stand, as context.</small></label>
+      <label class="opt">Turning <input type="range" data-opt="turn" min="0" max="3" step="0.1"><output></output>
+        <small>How fast the tower turns by itself while it plays; 0 holds it still.</small></label>
+      <label class="opt">Background <input type="color" data-opt="background"></label>
+      <p class="optrow">The spine's colour:
+        <label><input type="radio" name="spine" value="heat"> by files changed</label>
+        <label><input type="radio" name="spine" value="who"> by who wrote it</label></p>
+      <label class="opt"><input type="checkbox" data-opt="beam"> The beam turning on the top</label>
+      <label class="opt"><input type="checkbox" data-opt="sparks"> Sparks along a new commit's light</label>
+      <label class="opt"><input type="checkbox" data-opt="labels"> The names of the floors and the parts</label>
+      <label class="opt"><input type="checkbox" data-opt="caption"> The commit's words over the picture</label>
+      <p class="menuhead">The parts' colours</p>
+      <div id="partcolours" class="partcolours"></div>
+      <button id="partdefault" class="histsave" type="button">THE PARTS' OWN COLOURS</button>
+    </div>
+  </details>
+  <details>
+    <summary>People</summary>
+    <div>
+      <label class="opt"><input type="checkbox" data-opt="names"> Names in the animation
+        <small>Who wrote each commit, beside the spine where it came, in their colour; in the video too.</small></label>
+      <p>A name lights that person's commits alone; the same again brings everyone back.</p>
+      <div id="people" class="people"></div>
+    </div>
+  </details>
+  <details>
+    <summary>Settings file</summary>
+    <div>
+      <p>All of these settings as a file: keep your own look, load it again later, or pass it to someone.</p>
+      <button id="optsave" class="histsave" type="button">SAVE THE SETTINGS</button>
+      <button id="optload" class="histsave" type="button">LOAD SETTINGS FROM A FILE</button>
+      <input id="optfile" type="file" accept="application/json,.json" hidden>
+      <button id="optreset" class="histsave" type="button">BACK TO THE FIRST LOOK</button>
+      <p id="optwords"></p>
+    </div>
+  </details>
+  <details>
+    <summary>Video</summary>
+    <div>
+      <div class="filmrow">
+        <label><input type="radio" name="shape" value="wide" checked> 16:9</label>
+        <label><input type="radio" name="shape" value="tall"> 9:16 phone</label>
+        <select id="filmlen" aria-label="How long the tower grows">
+          <option value="15">15 s</option>
+          <option value="30" selected>30 s</option>
+          <option value="60">60 s</option>
+        </select>
+      </div>
+      <p>H.264 in an MP4 file, made in this browser with WebCodecs and handed over as a file. Nothing is uploaded.</p>
+    </div>
+  </details>
+  <details>
+    <summary>GitHub access</summary>
+    <div id="ways">
+      GitHub answers a page without a key 60 times an hour. A big repository takes longer than that. Three ways:
+      <ol>
+        <li><b>Wait.</b> It goes on by itself when the hour starts again, and everything it read is kept in this browser,
+          so the picture keeps growing from visit to visit.</li>
+        <li><b>Give it a token</b> of your own: 5000 requests an hour. <button id="asktoken" class="ghost" type="button">GIVE A TOKEN</button>
+          <p id="tokenset" hidden>A token is set. <button id="forget" type="button">FORGET IT</button></p></li>
+        <li><b>Run it yourself.</b> Fork <a href="https://github.com/kirindenis/OWLOS-GIT-TOWER">this page's repository</a>:
+          its workflow writes a repository's whole history.txt with git and publishes it beside the page, read in one
+          request. Or run it on your own computer.</li>
+      </ol>
+    </div>
+  </details>
+  <details>
+    <summary>History file</summary>
+    <div>
+      <p>The history as history.txt, the format OWLOS Flight Radar's site reads.</p>
+      <button id="save" class="histsave" type="button" hidden>SAVE HISTORY.TXT</button>
+      <button id="dump" class="histsave" type="button" hidden>SEND THIS BROWSER'S COPY TO THE LOCAL SERVER</button>
+    </div>
+  </details>
+  <details>
+    <summary>Mouse and keys</summary>
+    <div>
+      <ul>
+        <li>Drag turns the tower; shift or the right button lifts it up and down; the wheel comes closer.</li>
+        <li>A click on the spine holds a commit: only its light, its files on the right, the camera round it. A second
+          click, a click on nothing, or a double click lets it go.</li>
+        <li>Keys 1 to 5 are the ways of looking; the arrows go a commit at a time beside the spine and in the slice.</li>
+        <li>A floor's name lights that version alone, a part's name that part.</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>About</summary>
+    <div>
+      OWLOS Git Tower comes from the <a href="https://github.com/kirindenis/OWLOS-FLIGHT-RADAR">OWLOS Flight Radar</a> project.
+      Its code is open to read, under the <a href="https://github.com/kirindenis/OWLOS-GIT-TOWER/blob/main/LICENSE">Business Source License 1.1</a>:
+      free for any use with public repositories, and for personal use with private ones. Work with a private
+      repository needs a license, and its video carries a plaque saying so. Each version becomes MIT four years after it
+      is published.
+      The idea of watching a repository grow comes from <a href="https://gource.io/">Gource</a> by Andrew Caudwell; no Gource code is used here.
+      Drawn with <a href="https://threejs.org/">three.js</a>, MIT. The history is read from the GitHub API; the people in it are shown by their names only.
+    </div>
+  </details>
+</aside>
+
+<script>
+  // opened as a file: browsers do not load the page's modules from file://, so say how to open it instead
+  if (location.protocol === 'file:') {
+    document.getElementById('state').innerHTML = '<p class="bad">This page was opened as a file, and browsers do not run its scripts that way. ' +
+      'Serve the folder and open it from there: <code>powershell -ExecutionPolicy Bypass -File tools/serve.ps1</code>, then http://localhost:8790/.</p>';
+  }
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

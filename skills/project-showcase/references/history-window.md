@@ -1,0 +1,223 @@
+# The history window
+
+OWLOS Flight Radar's site shows how the project grew, at the bottom of its page, in one window with three views
+and a menu. Built 2026-11-24 with the maintainer, turn by turn; the code is `files/site/` (copied from the radar's
+`site/` on main, 2026-11-25). This file says what it is, why each part looks as it does, and how it was tested.
+
+## What it is
+
+One window of the site's own window system (`win.js`, below), docked in a `<section id="history">` at the bottom of
+the page. Inside, a grid: the picture on the left with three tabs over it, the menu on the right.
+
+- **TOWER** (`tower.js`, WebGL with three.js r170, loaded only when the tab is first opened): the history as a tower
+  of time. The floor is the radar's own dial cut into the product's parts (history-from-git.md); the height is time,
+  a commit a step up (3.4 units). A file is a thread rising from the commit that brought it to the one that took it
+  away, thicker the more of its lines were ever changed. A commit is a bead on the axis with curved light to each
+  file it touched, gathered through its part's gate, so what changed together shows. A version is a glass floor
+  with its number. Hovering a bead says the commit's own words and its lines added and taken out per part.
+- **CODE** (`growth.js`, canvas 2D): the files growing commit by commit in the manner of Gource. A folder is a
+  branch held to its parent and apart from the others by springs; its files sit round it in a sunflower (each file
+  at the golden angle, 2.39996 rad, from the last); a file's colour is its kind; whoever wrote a commit flies to the
+  files it touched and lights them. Bloom by a blurred copy (`ctx.filter = 'blur(5px)'`) added over the picture.
+- **BOARDS** (`history.js`, SVG): the versions on the radar's dial. A ring a version, the first in the middle and the
+  newest at the edge; a board a line at a bearing of its own, from the version that brought it to the last one it
+  is in, coloured by its chip and nothing else.
+- **The menu** (`#histpanel.histmenu`, right of the picture): the version shown, its summary line and its points,
+  the version buttons, the PARTS chips (ALL and one a part), and SHOW ALL AGAIN once anything was picked or moved.
+  On a phone the menu goes under the picture; in a maximized window on a phone it is hidden.
+
+The window starts playing when it is first scrolled into view (an IntersectionObserver), a version at a time, and
+stops on the newest. Nothing moves when nothing plays: the loop sleeps until something wakes it [built, measured in
+the pane].
+
+## The road the design took
+
+Each turn below is the maintainer's reaction, in their words translated, and what it changed. The lessons are the
+point: they hold for any picture of a project.
+
+1. **The first try was a radial dial of versions**, because the radar is radial. Liked: "very informative, the
+   palette is good". But: "more smoothing, animation, halftones, blur, it's a radar; when you hover or click the
+   numbers there is no animation, no physics, linear code". So the dial got a spring (zeta 0.72) to a picked
+   version, a glow filter, half-tone gradients, a sweep with line flares. *Lesson: a still diagram of a living
+   thing reads as dead; motion with physics is part of the information.*
+2. **"I thought of something like Gource, analysing the history and drawing it."** The CODE view was added beside
+   the dial (the maintainer picked "Gource plus the dial" over Gource alone). Seen running: "exactly what was
+   needed, now the project itself shows how it grows."
+3. **"Gource was interesting in its time, but today it can be done more interesting and clearer: graphs, maybe 3D,
+   OpenGL in browsers is no problem."** The TOWER: the same history with time as height, so the whole life of the
+   project stands at once and each version is a floor.
+4. **"By the end it is very much and very bright, nothing can be told apart, just white dots."** Two causes: all
+   light was added (additive blending), and every thread was lit at once. Fixed by:
+   - plain blending for threads and beads, so a dense place does not burn white;
+   - **one version lit at a time**: while playing, the version being written; after it, the one picked. The rest
+     of the tower stands dim as context;
+   - the threads cut at version starts, so only that version's stretch of a file lights;
+   - a part's name on the floor isolates that part, the others hidden;
+   - the bloom only for what is bright enough (a threshold), so the dim tower stays sharp.
+   *Lesson: light that adds saturates where it is dense. Light the one thing being looked at and dim the rest.*
+5. **"Now too dim"**, and **"picked one, can't get back"**. The dim level went up until the context read: LIT 1,
+   DIM 0.36, bloom threshold 0.38. Every pick can be let go: the same version picked again goes back to all, a part
+   picked again goes back to ALL, and SHOW ALL AGAIN appears whenever anything is picked, zoomed or moved. A double
+   click on the picture does the same. *Lesson: tune brightness between two complaints, and never make a state
+   without a visible way back.*
+6. **"Full screen, I meant our window system: maximize its windows. And you made two windows, it is one; where the
+   version is chosen is just a menu inside this window, on the right."** A FULL SCREEN button with the browser's
+   requestFullscreen had been added; it went. The history became one `Win` of the site's own desk, with the menu
+   inside it, maximized by the window's own button like every other window on the site. *Lesson: use the product's
+   own interface for a new thing before inventing a control; read "full screen" in the product's words.*
+
+## The window system (win.js)
+
+The site's windows: dragged by the title, on top when touched, minimize, maximize and close. They lie as tiles under
+the picture, and on a phone they follow each other as a page does [built, used by every window of the site].
+
+```js
+const win = desk.make('history', 'How it grew, version by version', {
+  className: 'history',
+  dock: document.getElementById('history'),   // a place of its own on the page instead of a tile; not dragged
+  onResize: () => { /* the views measure themselves again */ },
+  onClose: () => { /* show the button that opens it again */ },
+  onFront: () => {},
+});
+win.body.append(document.querySelector('.historygrid'));
+win.show();
+```
+
+- `dock` was added for this window: a docked window lives in its section, is not dragged, and is maximized like the
+  others.
+- Maximized, it is fixed over the page with a 12 px margin (6 px on a phone); its body is a flex box, the picture
+  takes what the menu leaves.
+- The picture's height in a maximized window is measured, not guessed: the body's bottom minus 14, minus the
+  picture's top, the tabs, the hint line and 22 px. A first guess made the canvas taller than the window [measured].
+- Closing it leaves a small button in the section to open it again.
+
+## Controls
+
+The same in TOWER and CODE, so one habit works for both:
+
+- drag turns the tower (or pans the code); shift or the right button lifts the tower up and down;
+- the wheel comes closer only in a maximized window or with ctrl, so the page still scrolls under the mouse;
+- two fingers pinch closer; one finger on the page only turns, so the page still scrolls;
+- double click: everything back, as SHOW ALL AGAIN;
+- the CODE view zooms to the cursor, not to the middle.
+
+A hint line under the picture says them in words, a different line when maximized.
+
+### Ways of looking at it (OWLOS Git Tower, 2026-11-26)
+
+Turning a tower by hand is easy once learned and hard for someone who has never seen one [the maintainer]. So a
+column of buttons left of the picture (a row under it on a phone), keys 1 to 5 while the pointer is over the tower,
+each a place to stand, the camera gliding there on its springs (the elevation on a spring too):
+
+- **SIDE**: the whole tower, as before. A click on a commit or a file keeps its light and its words on; a second
+  click, or a click on nothing, lets it go. It does not cut the tower down to that commit: going there from the side
+  was a surprise (all above it gone).
+- **ALONG**: above the commit of the moment, close, looking down at its light running out to its files. The wheel and
+  the arrows go a commit at a time (50 units of wheel a commit, so a touchpad's small steps add up); ctrl and the
+  wheel still come closer. Low beside the spine, the threads in front hid it: from above it reads.
+- **SLICE**: down onto the glass of now; the wheel moves it through time. A thread seen end on is nothing, so each
+  file living at that moment is a flat dot in its part's colour, the ones the commit changed bigger, and only that
+  commit's light is drawn. A map of the repository on a date.
+- **FOLLOW**: the camera on the top as it grows, going round by itself; a drag holds it six seconds.
+- **RESET**: back to SIDE and everything lit.
+
+### The spine says how big each commit was, and a click holds one (2026-11-26)
+
+The maintainer: the spine's beads were only bright, they should say how many files each commit changed, and a click
+on one is one of the most important moves there are: "not only to see the history but to touch it".
+
+- **A rod, not beads.** Each commit is its own stretch of a rod on the axis, from halfway to the commit before to
+  halfway to the one after, with a small gap at each end. Beads sized by the room to their neighbours were specks
+  where commits come thick (most of a small repository), and beads bigger than that made one bar; a rod of stretches
+  reads at any distance, a thick time as one coloured stretch, a quiet one as separate ones.
+- **Its colour by the files changed**, on a log scale from 1 to 64 and more: blue, cyan, green-yellow, near white.
+  The OKLCH lightness rises all the way (a test checks it rises at every step for normal, protan, deutan and tritan
+  eyes, simulated as for the palette), so it reads as more or less for everyone; red stays only for a file taken out,
+  and a test checks the red stays apart from every step. The first try, from a dark blue, rose too little between 16
+  and 24 files for protan eyes and the test caught it; and its one-file end was lost on the dark background. A key
+  under the parts shows the scale. The rod is drawn brighter than 1 so the bloom takes it.
+- **A click holds a commit** (from the side): its light to its files and its files' beads stay on whatever version
+  is lit, its stretch of the rod is thicker, and the camera comes close to that stretch, so a drag turns round it.
+  A second click, a click on nothing, or a double click lets it go and the camera goes back. Beside the spine and in
+  the slice the commit of the moment is the one held.
+- **The commit at the top of the menu**: its short hash and how many files, who and when, its words, OPEN THIS COMMIT
+  ON GITHUB, and its files in their parts' colours, each a link to the file as that commit left it (a file taken out
+  has no link), with its lines added and taken out. Forty at most, the rest on GitHub.
+
+The hint line under the picture changes with the view and says what the mouse does in it. The view chosen is kept
+in the browser; the film is always made from the side and the view comes back after it.
+
+### The width says how many files there were (2026-11-26)
+
+The maintainer: the tower has a width too, use it for the files added. A file now stands out from the spine by when
+it came: the files sorted by their first commit, the k-th of N at `R0 + (R - R0) * (0.06 + 0.94 * sqrt(k / N))` (the
+square root, so they cover the floor's area evenly, not crowd the edge). The angle stays its part's and its name's.
+So at any height the files reach as far out as there were files then, and the tower's outline is the count of files
+over time: a narrow bottom, a step out where a big folder came in [seen on OWLOS Flight Radar's 52 commits: narrow
+at 0.3, wide by 0.16]. What follows from it:
+
+- `reach[i]`, how far the files come by commit i, sizes each version's glass floor (at its last commit) and the glass
+  of now, which follows it on a spring as the tower plays.
+- A faint skin, 24 lines up the tower at `reach`, drawn in time order so `setDrawRange` shows only what has grown.
+- A repository whose files almost all came in its first commits (lukeed/clsx) stays a cylinder, which is true.
+- "Spread evenly" in the settings puts the files where their names put them, the old dense cylinder; the choice is
+  kept in the browser and the tower is built again from the model it has (`tower.options({ width, skin })`).
+
+## The page is the picture (OWLOS Git Tower, 2026-11-26)
+
+The window inherited from the radar's site made it narrow: "in this program the main thing is the picture; give the
+model as much screen as it can, even under the buttons". And: "hide the fine settings under a SETTINGS button, there
+will be many, by a catalogue; for someone the first time, a simple happy path: show a repository; many requests, give
+a token or wait; here is your model, here the views, here the button to make a video."
+
+- The tower's box is `position: fixed; inset: 0` with a class `fill`; the tower then takes its height from the box
+  (`stage.clientHeight`) instead of working it out from the width. The page does not scroll; the wheel is the tower's.
+- Over it, each where the eye looks for it: a thin bar on top (the name, the repository, one line of what it is
+  doing, MAKE THE VIDEO, SETTINGS), the ways of looking on the left, the time bar at the bottom with the hint over
+  it, the commit held top right. The caption keeps clear of the ways on the left and the card on the right.
+- The first visit is one card in the middle: a field, SHOW, two examples and three steps (show, look, make the
+  video). Nothing else is on the screen to choose from.
+- The hour's requests used up: a card asks once a repository, by itself: a token (with how to make a safe one), or
+  I WILL WAIT. While it still reads with only 60 an hour, a chip on the bar, FASTER WITH A TOKEN, opens the same card.
+- SETTINGS is a panel from the right with a catalogue of `<details>`: Repository (what was read, stop reading),
+  Versions and parts, Tower (the width, the skin, the hint line), Video (shape and length; the button itself is on
+  the bar with those defaults), GitHub access, History file, Mouse and keys, About. Esc closes it.
+- On a phone the bar wraps to two rows, the repository field goes (the name leads back to the start), the ways are a
+  row over the time bar. A caption under a wrapped bar collided with its status line: measure the bar's bottom on a
+  phone after any change to it [measured, 375 px].
+- The video's words (how far, the file to save) are a toast over the time bar, closed by its x.
+
+*Lesson: a tool whose point is a picture gives the picture the screen and lays the few controls a newcomer needs
+over it, each where it is used; everything else waits behind one button.*
+
+## Speed and the frame loop
+
+- The frame time is clamped: `dt = max(0, min(0.05, (ms - last) / 1000 || 0.016))`. Without the `max(0, ...)` a frame
+  stamped before the loop woke gave a negative dt, and the tower's springs went NaN; found while filming with time
+  stepped by hand (capture-in-a-hidden-pane.md) [measured], fixed in all three views.
+- Threads, beads and hubs are three `InstancedMesh`es, one draw call each; the curves are `CatmullRomCurve3` through
+  the part's gate [built].
+- A browser without WebGL gets `null` from `startTower`, and the page keeps its other two views.
+- A view that was hidden when the window opened measures itself again when its tab is shown (`setActive` calls
+  `refit()`); the CODE view had stayed fitted to a zero size [measured].
+
+## How it was tested
+
+- A test copy of the site with the files beside it (CHANGES.md, fw/versions.json, history.txt) on a local server,
+  driven by the agent in its browser pane (esp32-flash-and-settings: fake-board-testing.md).
+- The pane is often hidden from the agent: its requestAnimationFrame runs about twice a second and CSS animations
+  stand still, so a screenshot shows a frozen or half-drawn state [measured]. For checks, step time by hand; for
+  pictures, save frames through a local sink (capture-in-a-hidden-pane.md).
+- The maintainer saw it on the local server at each turn; nothing went to the live site until they committed.
+
+## Carrying it to another project
+
+1. Add `history.sh` to the site's workflow (history-from-git.md), with `fetch-depth: 0`.
+2. Put a summary line under each heading of CHANGES.md.
+3. Copy `history.js`, `growth.js`, `tower.js` and three.js r170's `three.module.js` (MIT, credit it in the footer).
+   Change PARTS in `tower.js` to your product's parts and KINDS in `growth.js` to your file kinds; check the colours
+   for colour-blind eyes.
+4. If the site has no window system, take `win.js` or dock the grid in a plain section; the views only need a box
+   to draw in.
+5. The BOARDS dial is the radar's own (its boards and chips from fw/versions.json); another project draws its own
+   third view from what it ships, or keeps two.

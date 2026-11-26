@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OWLOS Git Tower tests</title>
+<style>
+  body { margin: 0; padding: 16px; background: #03081a; color: #eaf7ff; font: 13px/1.5 Consolas, ui-monospace, monospace; }
+  .ok { color: #7dffa8; }
+  .bad { color: #ff6070; }
+</style>
+</head>
+<body>
+<p>The data layer and the colours, against the recorded answers in fixtures/ (no request to GitHub). Run from tools/serve.ps1.</p>
+<pre id="out"></pre>
+<script type="module">
+import { parseRepo } from '../src/data/repo.js';
+import { githubSource, readLink, noEmail } from '../src/data/github.js';
+import { memoryCache } from '../src/data/cache.js';
+import { startLoading, coarseGroups, evenOrder } from '../src/data/load.js';
+import { parseHistoryText, toHistoryText, drawn, versionsFromTags } from '../src/data/history.js';
+import { checkPalette, seen, VISION } from '../src/colour.js';
+import { COLOURS, REST, GONE, partsOf, heat, HEAT_MAX, WAITING } from '../src/parts.js';
+import { pace } from '../src/tower.js';
+import { loadFixtures, fixtureFetch, scrub } from './fixture-fetch.js';
+
+const out = document.getElementById('out');
+const results = [];
+async function test(name, fn) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    out.innerHTML += `<span class="ok">ok</span>   ${name}\n`;
+  } catch (e) {
+    results.push({ name, ok: false, why: String(e && e.message || e) });
+    out.innerHTML += `<span class="bad">FAIL</span> ${name}: ${e && e.message}\n`;
+  }
+}
+function eq(a, b, what = '') {
+  const x = JSON.stringify(a);
+  const y = JSON.stringify(b);
+  if (x !== y) {
+    throw new Error(`${what} ${x} is not ${y}`);
+  }
+}
+function yes(v, what) {
+  if (!v) {
+    throw new Error(what);
+  }
+}
+
+await test('a link in any form people paste', () => {
+  const want = { forge: 'github', owner: 'lukeed', name: 'clsx' };
+  for (const s of ['lukeed/clsx', 'https://github.com/lukeed/clsx', 'github.com/lukeed/clsx.git', 'https://github.com/lukeed/clsx/tree/main/src',
+    'git@github.com:lukeed/clsx.git', ' https://www.github.com/lukeed/clsx?tab=readme ', 'git+https://github.com/lukeed/clsx.git']) {
+    eq(parseRepo(s), want, s);
+  }
+  for (const s of ['', 'clsx', 'https://gitlab.com/a/b', 'a/../b', 'https://github.com/lukeed']) {
+    eq(parseRepo(s), null, s);
+  }
+});
+
+await test('Link headers read', () => {
+  eq(readLink('<https://api.github.com/x?page=2>; rel="next", <https://api.github.com/x?page=9>; rel="last"'), { next: 2, last: 9 });
+  eq(readLink(''), {});
+});
+
+await test('no email survives, in the words or in a recording', () => {
+  eq(noEmail('fix: thanks a.b+c@example.org!'), 'fix: thanks (address)!');
+  eq(noEmail('@lukeed in #12'), '@lukeed in #12');
+  const s = scrub({ commit: { author: { name: 'A', email: 'a@b.co' }, message: 'Signed-off-by: A <a@b.co>' }, files: [{ patch: '+x' }] });
+  eq(s, { commit: { author: { name: 'A' }, message: 'Signed-off-by: A <(address)>' }, files: [{}] });
+});
+
+await test('the fixtures hold no email', async () => {
+  const index = await loadFixtures('../fixtures/lukeed/clsx');
+  const files = Object.values(index);
+  yes(files.length > 5, 'no fixtures recorded');
+  for (const f of files) {
+    const text = await (await fetch(`../fixtures/lukeed/clsx/${f}`)).text();
+    yes(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/.test(text) && !/"email"/.test(text), `an email in ${f}`);
+  }
+});
+
+await test('versions from tags: each commit to the first version at or after it, the rest unreleased', () => {
+  const cs = [1, 2, 3, 4, 5, 6].map((t) => ({ sha: `s${t}`, t: t * 86400 }));
+  const v = versionsFromTags(cs, [{ name: 'v1.0.0', sha: 's2' }, { name: 'v1.1.0-rc1', sha: 's4' }, { name: 'v1.1.0', sha: 's4' }, { name: 'other', sha: 'x' }]);
+  eq(v.map((x) => `${x.name}:${x.ci}`), ['v1.0.0:1', 'v1.1.0:3', 'unreleased:5']);
+  eq(cs.map((c) => c.ver), ['v1.0.0', 'v1.0.0', 'v1.1.0', 'v1.1.0', 'unreleased', 'unreleased']);
+});
+
+await test('no tags: a floor a year', () => {
+  const cs = [Date.UTC(2020, 1, 1), Date.UTC(2020, 5, 1), Date.UTC(2022, 1, 1)].map((ms, i) => ({ sha: `s${i}`, t: ms / 1000 }));
+  eq(versionsFromTags(cs, []).map((x) => `${x.name}:${x.ci}`), ['2020:1', '2022:2']);
+  const young = [Date.UTC(2026, 9, 3), Date.UTC(2026, 10, 1), Date.UTC(2026, 10, 20)].map((ms, i) => ({ sha: `y${i}`, t: ms / 1000 }));
+  eq(versionsFromTags(young, []).map((x) => `${x.name}:${x.ci}`), ['Oct 2026:0', 'Nov 2026:2']);
+});
+
+await test('coarse groups: at most the given number of comparisons, ending at the last version', () => {
+  const vs = Array.from({ length: 50 }, (v, i) => ({ name: `v${i}`, ci: i * 2 + 1 }));
+  const g = coarseGroups(vs, 24);
+  yes(g.length <= 25, `${g.length} groups`);
+  eq(g[g.length - 1].to.name, 'v49');
+  eq(g[0].from, 0);
+  eq(coarseGroups(vs.slice(0, 3), 24).map((x) => `${x.from}-${x.to.ci}`), ['0-1', '2-3', '4-5']);
+});
+
+await test('commits asked evenly over the history: the middle, the quarters, every one once', () => {
+  const o = evenOrder(10);
+  eq(o.slice(0, 3), [5, 2, 7]);
+  eq([...o].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  eq(evenOrder(1), [0]);
+  eq(evenOrder(0), []);
+});
+
+await test('history.txt: written and read back the same', () => {
+  const text = 'C\t100\t0.1\tAnn\tfirst\nA\ta.c\nN\t10\t0\ta.c\nC\t200\t0.2b\tBo\tmove\nR\ta.c\tsrc/a.c\nN\t1\t1\t{ => src}/a.c\n';
+  const m = parseHistoryText(text);
+  eq(m.commits.length, 2);
+  eq(m.versions.map((v) => v.name), ['0.1', '0.2']);
+  eq(m.commits[1].ops, [['R', 'a.c', 'src/a.c']]);
+  eq([...m.commits[1].lines.keys()], ['src/a.c']);
+  m.title = 't';
+  const again = parseHistoryText(toHistoryText(m));
+  eq(again.commits.map((c) => [c.t, c.who, c.subject, c.ops]), m.commits.map((c) => [c.t, c.who, c.subject, c.ops]));
+});
+
+await test('pace: quiet years are a breath, the film 12 to 75 s', () => {
+  const cs = Array.from({ length: 200 }, (v, i) => ({ t: i < 100 ? i * 3600 : 400 * 86400 + i * 600 }));
+  const end = pace(cs);
+  yes(end > 12 && end <= 78, `end ${end}`);
+  const gap = cs[100].at - cs[99].at;
+  const usual = cs[50].at - cs[49].at;
+  yes(gap < usual * 7 && gap > usual * 2, `a year of quiet takes ${gap.toFixed(2)} s against ${usual.toFixed(2)}`);
+});
+
+await test('the colours apart for every kind of eyes', () => {
+  const r = checkPalette([...COLOURS, REST, GONE]);
+  for (const [vision, x] of Object.entries(r)) {
+    yes(x.min >= 0.08, `${vision}: ${x.min.toFixed(3)} between ${x.pair}`);
+  }
+});
+
+await test('the heat of the spine: lighter with more files for every kind of eyes, and not the red of a file taken out', () => {
+  const steps = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, HEAT_MAX];
+  for (const vision of Object.keys(VISION)) {
+    const ls = steps.map((n) => seen(heat(n), vision)[0]);
+    for (let i = 1; i < ls.length; i++) {
+      yes(ls[i] > ls[i - 1] + 0.005, `${vision}: ${steps[i - 1]} and ${steps[i]} files, lightness ${ls[i - 1].toFixed(3)} then ${ls[i].toFixed(3)}`);
+    }
+    yes(ls[ls.length - 1] - ls[0] > 0.3, `${vision}: from one file to many only ${(ls[ls.length - 1] - ls[0]).toFixed(3)}`);
+  }
+  const r = checkPalette([GONE, ...steps.map(heat)]);
+  for (const [vision, x] of Object.entries(r)) {
+    if (x.pair[0] === 0) {
+      yes(x.min >= 0.08, `${vision}: the red too near a heat, ${x.min.toFixed(3)}`);
+    }
+  }
+  yes(heat(HEAT_MAX * 4) === heat(HEAT_MAX), 'more than the most is the most');
+  yes(WAITING.startsWith('#'), 'waiting has a colour');
+});
+
+await test('parts from the tree: the biggest folders, pictures weigh little, then the rest', () => {
+  const p = partsOf([{ path: 'src/a.js', size: 5000 }, { path: 'docs/shot.png', size: 40000 }, { path: 'test/t.js', size: 3000 }, { path: 'README.md', size: 2000 }]);
+  eq(p.parts.map((x) => x.name), ['src', 'test', 'docs', 'the rest']);
+  eq(p.of('README.md'), 3);
+  eq(p.of('src/deep/x.js'), 0);
+});
+
+/* the whole loader against the recording of lukeed/clsx */
+const dir = '../fixtures/lukeed/clsx';
+const index = await loadFixtures(dir);
+async function load(opts = {}) {
+  const log = [];
+  const fake = fixtureFetch(dir, index, { log, ...opts });
+  const cache = opts.cache || memoryCache();
+  const source = githubSource({ owner: 'lukeed', name: 'clsx', fetch: fake, cache, fresh: opts.fresh === undefined ? 0 : opts.fresh });
+  let last = null;
+  const states = [];
+  const run = startLoading(source, { cache, onChange: (m, st) => {
+    last = { m, st };
+    states.push(st);
+  }, timer: opts.timer || setTimeout, now: opts.now });
+  if (!opts.noWait) {
+    await run.done;
+  }
+  return { run, log, last: () => last, states, cache, source };
+}
+
+await test('the loader: commits, tree, versions, coarse and detail, no merges, oldest first', async () => {
+  const { last, log } = await load();
+  const { m, st } = last();
+  eq(st.error, null, 'error');
+  yes(m.commits.length > 50, `${m.commits.length} commits`);
+  yes(m.commits.every((c, i) => !i || c.t >= m.commits[i - 1].t - 86400 * 30), 'not oldest first');
+  yes(m.tree && m.tree.files.length > 5 && !m.tree.truncated, 'no tree');
+  yes(m.versions.length >= 10, `${m.versions.length} versions`);
+  eq(log.filter((p) => p.includes('/git/trees/')).length, 1, 'tree requests');
+  eq(log.filter((p) => p.includes('/tags')).length, 1, 'tag requests');
+  yes(m.commits.some((c) => c.detail === 'full'), 'no detail');
+});
+
+await test('drawn: a coarse version shows on its last commit until its commits come', async () => {
+  const { last } = await load();
+  const m = last().m;
+  const d = drawn(m);
+  const coarse = d.filter((c) => c.coarse);
+  const withCompare = m.versions.filter((v) => v.coarse);
+  yes(withCompare.length > 0, 'no comparison in the fixtures');
+  for (const c of coarse) {
+    yes(c.ops.length > 0, 'a coarse commit with nothing');
+  }
+});
+
+await test('the hour used up: it says when it goes on, waits, and goes on', async () => {
+  const waits = [];
+  let fakeNow = Date.now();
+  const timer = (fn, ms) => {
+    waits.push(ms);
+    fakeNow += ms;
+    setTimeout(fn, 0);
+  };
+  const { run, states } = await load({ limit: 6, timer, now: () => fakeNow, noWait: true });
+  await new Promise((ok) => setTimeout(ok, 1500));
+  run.stop();
+  const waited = states.find((s) => s.waiting);
+  yes(waited, 'it never said it waits');
+  yes(waits.length >= 1, 'no wait timer');
+  yes(states.some((s) => s.waiting && s.budget.remaining === 0), 'remaining 0 not told');
+});
+
+await test('a reload within ten minutes asks GitHub for nothing', async () => {
+  const cache = memoryCache();
+  await load({ cache, fresh: 600e3 });
+  const again = await load({ cache, fresh: 600e3 });
+  const asked = again.log.filter((p) => index[p]);
+  eq(asked, [], 'asked again');
+});
+
+await test('a later visit asks one request: the newest commits', async () => {
+  const cache = memoryCache();
+  await load({ cache });
+  const again = await load({ cache });
+  const asked = again.log.filter((p) => index[p]);   // what the recording has; a request it lacks is asked every time
+  yes(!asked.some((p) => p.includes('/git/trees/') || p.includes('/compare/')), `asked again: ${asked.filter((p) => p.includes('/compare/') || p.includes('/trees/')).join(' ')}`);
+  eq(asked, ['/repos/lukeed/clsx/commits?sha=master&per_page=100&page=1'], 'a later visit asks');
+});
+
+window.testResults = results;
+out.innerHTML += `\n${results.filter((r) => r.ok).length} of ${results.length} passed\n`;
+document.title = `${results.filter((r) => !r.ok).length ? 'FAIL' : 'ok'} ${results.filter((r) => r.ok).length}/${results.length}`;
+</script>
+</body>
+</html>
