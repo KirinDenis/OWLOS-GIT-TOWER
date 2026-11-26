@@ -118,6 +118,9 @@
   .nohint #towerview.fill .growhint { display: none; }
   .nocaption .towercaption { display: none; }
   #openfull { display: none; text-decoration: none; }
+  .also { flex: none; color: var(--dim); font: 700 11px var(--mono); letter-spacing: 1px; text-shadow: 0 0 4px #03081a; }
+  .also a { margin-left: 6px; color: var(--prim); text-decoration: none; border-bottom: 1px dotted var(--prim); }
+  .embed .also { display: none; }
   .embed #openfull { display: inline-block; }
   .embed .bar #go, .embed .bar #showall { display: none; }   /* in a frame: RESET among the views does the same */
   .embed .bar { flex-wrap: nowrap; gap: 6px; padding: 6px 8px; }
@@ -313,6 +316,7 @@
     <button class="btn" type="submit">SHOW</button>
   </form>
   <span id="status" class="status" aria-live="polite"></span>
+  <span id="also" class="also" hidden></span>
   <button id="askchip" class="chip" type="button" hidden>FASTER WITH A TOKEN</button>
   <a id="closed" class="chip" href="https://github.com/kirindenis/OWLOS-GIT-TOWER#license" target="_blank" rel="noopener" hidden
     title="A private repository: free for personal use; at work it needs a license, and its video carries a plaque">PRIVATE: FREE FOR PERSONAL USE</a>

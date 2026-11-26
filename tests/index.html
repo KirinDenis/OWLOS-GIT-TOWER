@@ -22,6 +22,7 @@ import { parseHistoryText, toHistoryText, drawn, versionsFromTags } from '../src
 import { checkPalette, seen, VISION } from '../src/colour.js';
 import { COLOURS, REST, GONE, partsOf, heat, HEAT_MAX, WAITING } from '../src/parts.js';
 import { pace } from '../src/tower.js';
+import { newerThan, addOnTop } from '../src/data/topup.js';
 import { loadFixtures, fixtureFetch, scrub } from './fixture-fetch.js';
 
 const out = document.getElementById('out');
@@ -123,6 +124,19 @@ await test('history.txt: written and read back the same', () => {
   m.title = 't';
   const again = parseHistoryText(toHistoryText(m));
   eq(again.commits.map((c) => [c.t, c.who, c.subject, c.ops]), m.commits.map((c) => [c.t, c.who, c.subject, c.ops]));
+});
+
+await test('to the top: only the commits the file has not got, merges left out, put in the last version or a year of their own', () => {
+  const m = { commits: [{ sha: 'a', t: 100 }, { sha: 'b', t: 200 }], versions: [{ name: '1970', ci: 1, kind: 'year' }] };
+  const page = [{ sha: 'e', t: 400 * 86400, parents: ['d'] }, { sha: 'm', t: 300, parents: ['b', 'x'] }, { sha: 'd', t: 250, parents: ['b'] },
+    { sha: 'b', t: 200, parents: ['a'] }, { sha: 'a', t: 100, parents: [] }];
+  const fresh = newerThan(page, m);
+  eq(fresh.map((c) => c.sha), ['d', 'e']);
+  addOnTop(m, fresh.map((c) => ({ ...c })));
+  eq(m.commits.map((c) => c.sha), ['a', 'b', 'd', 'e']);
+  eq(m.versions.map((v) => [v.name, v.ci]), [['1970', 2], ['1971', 3]]);
+  const old = { commits: [{ sha: '', t: 100 }, { sha: '', t: 200 }], versions: [] };
+  eq(newerThan(page, old).map((c) => c.sha), ['d', 'e']);
 });
 
 await test('history.txt for a frame: hashes, tags as versions, a floor a year without them, a strange line passed over', () => {

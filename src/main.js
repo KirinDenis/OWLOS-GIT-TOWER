@@ -6,6 +6,7 @@ import { parseRepo, repoKey } from './data/repo.js';
 import { githubSource } from './data/github.js';
 import { openCache, memoryCache } from './data/cache.js';
 import { startLoading } from './data/load.js';
+import { topUp } from './data/topup.js';
 import { parseHistoryText, toHistoryText, drawn } from './data/history.js';
 import { createTower } from './tower.js';
 import { makeFilm, canFilm } from './video.js';
@@ -638,17 +639,21 @@ async function open(input, { push = true } = {}) {
     }
     $('openfull').href = `${pageBase()}?${q.toString().replace('%2F', '/')}`;
   }
-  if (params.get('history')) {
-    const m = await historyFrom(params.get('history'));
+  alsoShown(repo);
+  // a history.txt read in one request: the repository's own (?history=), or this page's copy of a showcase repository
+  const stored = params.get('history') ? '' : storedHistory(repo);
+  const file = params.get('history') || stored;
+  if (file) {
+    const m = await historyFrom(file);
     if (m) {
       m.title = `${repo.owner}/${repo.name}`;
       m.web = `https://github.com/${repo.owner}/${repo.name}`;
       m.info = { description: '', closed: false };
       model = m;
       loading = null;
-      const words = `<b>${m.commits.length}</b> commits &middot; from the repository's own history.txt`;
-      $('status').innerHTML = words;
-      $('state').innerHTML = `<p>${words}, read in one request: nothing asked of GitHub's API.</p>`;
+      const from = stored ? 'from this page\'s copy of its history' : 'from the repository\'s own history.txt';
+      $('status').innerHTML = `<b>${m.commits.length}</b> commits &middot; ${from}`;
+      $('state').innerHTML = `<p><b>${m.commits.length}</b> commits ${from}, read in one request.</p>`;
       $('save').hidden = false;
       $('askchip').hidden = true;
       show(true);
@@ -657,9 +662,12 @@ async function open(input, { push = true } = {}) {
       }, get tower() {
         return tower;
       }, key: repoKey(repo) };
+      toTheTop(repo, m, from);
       return;
     }
-    $('status').innerHTML = '<span class="bad">The history.txt given could not be read</span> &middot; reading GitHub instead';
+    if (!stored) {
+      $('status').innerHTML = '<span class="bad">The history.txt given could not be read</span> &middot; reading GitHub instead';
+    }
   }
   let fetchFn = null;
   let cache;
@@ -705,6 +713,55 @@ async function open(input, { push = true } = {}) {
   }, get tower() {
     return tower;
   }, key: repoKey(repo) };
+}
+
+/* the page's showcase: a few repositories whose histories the page's own workflow writes beside it (showcase.json),
+ * so they open in one request; with no repository named, the first of them */
+let showcase = [];
+const storedHistory = (repo) => {
+  const key = `${repo.owner}/${repo.name}`.toLowerCase();
+  return showcase.some((x) => x.repo.toLowerCase() === key) ? `showcase/${key}/history.txt` : '';
+};
+function alsoShown(repo) {
+  const key = `${repo.owner}/${repo.name}`.toLowerCase();
+  const others = showcase.filter((x) => x.repo.toLowerCase() !== key);
+  $('also').innerHTML = showcase.length && others.length < showcase.length
+    ? `ALSO ${others.map((x) => `<a href="?repo=${esc(x.repo)}">${esc(x.name || x.repo)}</a>`).join(' ')}` : '';
+  $('also').hidden = !$('also').innerHTML;
+}
+
+/* to the top: what came after the history.txt, asked of GitHub (two requests, none within the hour, one a new commit,
+ * once), so a copy written days ago still ends at today. new commits play on top as they come */
+async function toTheTop(repo, m, from) {
+  if (params.get('fixture') || params.get('nonew')) {
+    return;
+  }
+  const head = () => `<b>${m.commits.length}</b> commits &middot; ${from}`;
+  $('status').innerHTML = `${head()} &middot; looking on GitHub for newer ones`;
+  try {
+    const source = githubSource({ owner: repo.owner, name: repo.name, token: readToken(), cache: await openCache() });
+    const r = await topUp(source, m, {
+      onStep: (mm, n, of) => {
+        if (model === m) {
+          $('status').innerHTML = `${head()} &middot; new from GitHub: ${n} of ${of}`;
+          show();
+        }
+      },
+    });
+    if (model !== m) {
+      return;                                          // another repository was opened meanwhile
+    }
+    if (r.info && r.info.description) {
+      $('about').innerHTML = `<a href="${esc(m.web)}" rel="noopener">${esc(m.title)}</a><br><span>${esc(r.info.description)}</span>`;
+    }
+    $('status').innerHTML = r.n ? `${head()} &middot; <b>${r.n}</b> new from GitHub` : `${head()} &middot; nothing newer on GitHub`;
+    $('state').innerHTML = `<p>${$('status').innerHTML}.</p>`;
+    show(true);
+  } catch (e) {
+    if (model === m) {
+      $('status').innerHTML = `${head()} &middot; GitHub not asked for newer ones now${e.kind === 'limit' ? ': the hour\'s requests are used up' : ''}`;
+    }
+  }
 }
 
 /* a history.txt from an address: https only (or this page's own server), a few MB at most, two commits or more */
@@ -948,9 +1005,13 @@ $('forget').addEventListener('click', () => {
 tokenShown();
 
 /* ---- the first picture ---- */
+showcase = await fetch('showcase.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : []), () => [])
+  .then((list) => (Array.isArray(list) ? list.filter((x) => x && typeof x.repo === 'string' && parseRepo(x.repo)) : []), () => []);
 const first = params.get('repo');
 if (first) {
   open(first, { push: false });
+} else if (showcase.length && (await historyFrom(storedHistory(parseRepo(showcase[0].repo))))) {
+  open(showcase[0].repo, { push: false });            // no repository named: the first of the showcase
 } else {
   const own = await openFile('history.txt').catch(() => false);
   if (own) {

@@ -50,6 +50,12 @@ For more than that, three ways:
   workflow writes the repository's whole history with git (`.github/history.sh`) into `history.txt` beside the page,
   read in one request. Or serve the folder on your own computer.
 
+**The showcase.** A few repositories listed in `showcase.json` (now OWLOS Flight Radar and OWLOS) have their whole
+histories written by the same workflow beside the page, every day and on every push, so they open in one request.
+With no repository named, the page shows the first of them. Any history read from a file is taken to the top:
+the page asks GitHub only for the commits after it (two requests, none again within the hour, then one a new
+commit), so a copy written yesterday still ends today.
+
 People in the history are shown by their names only. The emails GitHub gives are dropped as they arrive, never
 kept or shown.
 

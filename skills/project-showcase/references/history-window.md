@@ -244,6 +244,15 @@ built, and why the token is not the main way:
 - **A README takes no frames** (GitHub strips iframes and scripts). The same place saves a PNG of the tower as it
   stands (`draw()` then `toBlob` in the same task, so the buffer is still there without `preserveDrawingBuffer`
   [measured: 19 000 lit pixels, not black]) and the Markdown of a picture that links to the tower.
+- **The showcase and the top** (the maintainer: "keep our own few repositories' histories; with no link show the
+  radar, with a link to OWLOS beside it; and go to the top of the history to see whether anything new came"):
+  `showcase.json` lists them; the Pages workflow clones each (`jq` over the list, names in lower case) and writes
+  `showcase/<owner>/<name>/history.txt` beside the page, daily by `schedule` and on every push. A `?repo=` that is
+  in the list reads that file; none named opens the first; the others are links on the bar (ALSO). Every history
+  read from a file then goes to the top (`data/topup.js`): the repository (kept a day), the newest hundred commits
+  (kept an hour), and the files of each commit above the newest hash the file knows (kept for good), merges left
+  out, each new one in the last version or a year of its own. A file written yesterday ends today for two requests,
+  none again within the hour [measured: a copy cut 4 commits short got the 2 GitHub's main had past it, by hash].
 - Tested in the pane on a host page with the frame: the radar's history.txt read in one request (52 commits, 15
   versions, hashes), the wheel not taken until a click, ctrl and the wheel taken.
 

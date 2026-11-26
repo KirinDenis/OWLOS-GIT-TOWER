@@ -1,11 +1,16 @@
 # The page on GitHub Pages: the files as they are (no build step), and this repository's own history.txt beside them,
 # written by history.sh from git, so the page with no repository named shows its own tower in one request.
 # A fork gets its own page the same way. Settings, Pages, Source: GitHub Actions, once.
+# The showcase (showcase.json): a few repositories whose whole histories are written here too, each beside the page as
+# showcase/<owner>/<name>/history.txt (lower case), so they open in one request; the first of them is what the page
+# shows when no repository is named. Written again every day, and the page asks GitHub only for what came after.
 name: pages
 
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '23 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,6 +37,20 @@ jobs:
           mkdir -p public
           cp -r index.html src vendor public/
           bash .github/history.sh > public/history.txt || { echo "no history.txt this time" >&2; rm -f public/history.txt; }
+      - name: The showcase
+        run: |
+          cp showcase.json public/
+          for repo in $(jq -r '.[].repo' showcase.json); do
+            key=$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')
+            mkdir -p "public/showcase/$key"
+            if git clone --quiet "https://github.com/$repo.git" "$RUNNER_TEMP/$key" &&
+              (cd "$RUNNER_TEMP/$key" && bash "$GITHUB_WORKSPACE/.github/history.sh") > "public/showcase/$key/history.txt"; then
+              echo "$repo: $(grep -c '^C' "public/showcase/$key/history.txt") commits"
+            else
+              echo "no history for $repo this time" >&2
+              rm -rf "public/showcase/$key"
+            fi
+          done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
