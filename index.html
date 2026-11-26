@@ -292,6 +292,9 @@
   .towerviews button b { color: var(--prim); opacity: .6; font-weight: 400; }
   .towerviews button:hover { color: var(--focus); border-color: var(--prim); }
   .towerviews button[aria-pressed="true"] { color: var(--prim); border-color: var(--prim); box-shadow: 0 0 8px rgba(92, 225, 255, .35); }
+  .towerviews .towerlight { margin-top: 8px; }
+  .towerviews .towerlight[aria-pressed="true"] { color: #03081a; background: var(--prim); border-color: var(--prim); }
+  .towerviews .towerlight[aria-pressed="true"] b { color: #03081a; }
   .towerviews button:focus-visible { outline: 2px solid var(--prim); outline-offset: 1px; }
   .filming .towerviews { visibility: hidden; }   /* the film is made from the side */
   @media (max-width: 560px) {
@@ -409,6 +412,12 @@
       <label class="opt">Turning <input type="range" data-opt="turn" min="0" max="3" step="0.1"><output></output>
         <small>How fast the tower turns by itself while it plays; 0 holds it still.</small></label>
       <label class="opt">Background <input type="color" data-opt="background"></label>
+      <p class="optrow">Lit while it grows:
+        <label><input type="radio" name="grow" value="version"> the version being written</label>
+        <label><input type="radio" name="grow" value="all"> all of it</label></p>
+      <p class="optrow">Lit when it has grown:
+        <label><input type="radio" name="atEnd" value="all"> all of it</label>
+        <label><input type="radio" name="atEnd" value="version"> the last version</label></p>
       <p class="optrow">The spine's colour:
         <label><input type="radio" name="spine" value="heat"> by files changed</label>
         <label><input type="radio" name="spine" value="who"> by who wrote it</label></p>
@@ -473,6 +482,9 @@
           <option value="60">60 s</option>
         </select>
       </div>
+      <p class="optrow">Lit while it grows in the video:
+        <label><input type="radio" name="filmLight" value="all"> all of it</label>
+        <label><input type="radio" name="filmLight" value="version"> the version being written</label></p>
       <p>H.264 in an MP4 file, made in this browser with WebCodecs and handed over as a file. Nothing is uploaded.</p>
     </div>
   </details>
@@ -507,6 +519,8 @@
         <li>A click on the spine holds a commit: only its light, its files on the right, the camera round it. A second
           click, a click on nothing, or a double click lets it go.</li>
         <li>Keys 1 to 5 are the ways of looking; the arrows go a commit at a time beside the spine and in the slice.</li>
+        <li>ALL LIT (key L) lights the whole tower, or only what is active. It goes off by itself while the tower grows
+          and when a commit, a floor or a person is picked, and on when the tower has grown.</li>
         <li>A floor's name lights that version alone, a part's name that part.</li>
       </ul>
     </div>

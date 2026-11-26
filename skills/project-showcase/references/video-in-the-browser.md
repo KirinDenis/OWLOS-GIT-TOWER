@@ -30,7 +30,10 @@ there). Found 2026-11-25.
   that made it.
 - **Testing in Firefox without the person**: `firefox --headless --no-remote -profile <an empty folder> <url>` runs
   the page with WebCodecs; the page posts its report to the local server. A fresh folder for each run: a profile
-  still held by the last one makes Firefox quietly do nothing.
+  still held by the last one makes Firefox quietly do nothing. **Close it when the report is in**: a headless
+  Firefox never closes itself, and seven runs left behind were 77 processes and 6.4 GB a day later [the maintainer's
+  Task Manager]. Kill the tree of the one started (`taskkill /PID <pid> /T /F`), never every firefox.exe: the
+  person's own is among them.
 - **Time stepped by hand**: the view has `manual(true)`, `step(dt)`, `draw()`, `size(w, h)`; a frame of the film is a
   fixed step of the view's own time, so a slow machine makes the same film, only slower.
 

@@ -191,7 +191,9 @@ export function createTower(box, hooks = {}) {
   views.className = 'towerviews';
   views.setAttribute('role', 'toolbar');
   views.setAttribute('aria-label', 'Ways of looking at the tower');
-  views.innerHTML = VIEWS.map((v, i) => `<button type="button" data-view="${v.id}" title="${v.title} (key ${i + 1})"><b>${i + 1}</b>${v.name}</button>`).join('');
+  views.innerHTML = VIEWS.map((v, i) => `<button type="button" data-view="${v.id}" title="${v.title} (key ${i + 1})"><b>${i + 1}</b>${v.name}</button>`).join('') +
+    '<button type="button" class="towerlight" data-light="1" aria-pressed="false" title="The whole tower lit, or only what is active: the version being written, a floor, a person, a held commit (key L)"><b>L</b>ALL LIT</button>';
+  const lightBtn = views.querySelector('[data-light]');
   box.insertBefore(views, stage);
   const playBtn = bar.querySelector('button');
   const range = bar.querySelector('input');
@@ -349,7 +351,7 @@ export function createTower(box, hooks = {}) {
   let lastModel = null;
   /* how it looks, changed by options(): the page's SETTINGS, kept and shared as a file */
   const look = { glow: 1, glowFrom: 0.38, dim: DIM, background: BG, turn: 1, beam: true, sparks: true, names: true, labels: true,
-    spine: 'heat', partColours: {}, calmWheel: false };
+    spine: 'heat', partColours: {}, calmWheel: false, grow: 'version', atEnd: 'all' };
   let people = [];                                     // [{ who, n, colour }], the most commits first
   let colourOf = new Map();                            // a person's name: their colour
   const shown2 = [];                                   // the names in the air: { who, ci, at, el }
@@ -366,6 +368,14 @@ export function createTower(box, hooks = {}) {
   let turning = 0;
   const focus = { v: -1, part: -1, who: '' };
   const litV = () => (focus.v >= 0 ? focus.v : verShown);
+  /* one version lit, or the whole tower: a switch the person sees (ALL LIT, among the views) and the tower moves by
+   * itself. studying a layer wants it alone; looking at the whole, and a film, want it all. so it goes off when the
+   * tower starts growing (look.grow 'all': on), on when it has grown (look.atEnd 'version': stays off), off when a
+   * commit is held, a floor or a person picked; and the person turns it on or off by hand whenever they like */
+  const whole = { x: 0 };
+  let wholeOn = false;
+  const wholeWanted = () => wholeOn;
+  const wholeK = () => Math.round(whole.x * 20) / 20;
   const cam = { az: -2.2, el: 0.42, userAt: -1e9 };
   const camE = { x: 0.42, v: 0 };                      // the elevation, on its spring: a change of view glides
   let mode = 'side';
@@ -797,6 +807,7 @@ export function createTower(box, hooks = {}) {
     focus.v = -1;
     focus.part = -1;
     focus.who = '';
+    setWhole(true);
     if (done >= 0) {
       say(commits[done]);
     }
@@ -808,7 +819,7 @@ export function createTower(box, hooks = {}) {
   }
   /* the view's buttons pressed as the mode is, the line under the picture saying what the mouse does in it */
   function shown() {
-    for (const b of views.querySelectorAll('button')) {
+    for (const b of views.querySelectorAll('button[data-view]')) {
       b.setAttribute('aria-pressed', String(b.dataset.view === mode));
     }
     fitHint();
@@ -835,15 +846,41 @@ export function createTower(box, hooks = {}) {
   }
   views.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
-    if (b) {
+    if (b && b.dataset.light) {
+      lightAll(!wholeOn);
+    } else if (b) {
       setView(b.dataset.view);
     }
   });
+  /* the switch: on lights the whole tower, and lets go of a floor or a person picked (a held commit stays held, its
+   * camera too, but all is lit round it); off leaves only what is active lit */
+  function setWhole(on) {
+    wholeOn = on;
+    lightBtn.setAttribute('aria-pressed', String(on));
+    wake();
+  }
+  function lightAll(on) {
+    if (on) {
+      focus.who = '';
+      if (focus.v >= 0) {
+        focus.v = -1;
+        view.lift = 0;
+        view.zoom = pinned >= 0 ? view.zoom : 1;
+        if (hooks.onVersion) {
+          hooks.onVersion(verShown);
+        }
+      }
+      painted = '';
+      told();
+    }
+    setWhole(on);
+  }
   /* a commit held: its light to its files and its words stay on, and the camera comes close to its stretch of the
    * spine, so a drag turns round it. -1 lets it go and the camera goes back to the whole tower */
   function pin(i) {
     pinned = i;
     if (i >= 0) {
+      setWhole(false);                                 // a commit held: only its light, until the switch is turned on
       view.lift = commits[i].y - Math.max(yNow, 30) * 0.44;
       view.zoom = 0.38;
       say(commits[i]);
@@ -871,7 +908,8 @@ export function createTower(box, hooks = {}) {
   let painted = '';
   function paint() {
     const v = litV();
-    const key = `${v}:${focus.part}:${pinned}:${focus.who}:${look.dim}:${look.spine}`;
+    const w = wholeK();
+    const key = `${v}:${focus.part}:${pinned}:${focus.who}:${look.dim}:${look.spine}:${w}`;
     if (key === painted || !threads) {
       return;
     }
@@ -881,7 +919,7 @@ export function createTower(box, hooks = {}) {
       // a commit held: only its files' threads lit, the rest of the tower stands dim round it
       // a person picked: the stretches of files their commits began lit, whatever the version
       const lit = held ? held.has(s.f) : focus.who ? commits[s.from].who === focus.who : commits[s.from].vi === v && s.f.vers.has(v);
-      threads.setColorAt(i, col(parts[s.f.part].colour, lit ? LIT : look.dim));
+      threads.setColorAt(i, col(parts[s.f.part].colour, lit ? LIT : look.dim + (LIT - look.dim) * w));
     });
     if (threads.instanceColor) {
       threads.instanceColor.needsUpdate = true;
@@ -890,7 +928,7 @@ export function createTower(box, hooks = {}) {
       const loaded = c.detail === 'full' || c.coarse;
       const tone = look.spine === 'who' ? colourOf.get(c.who) || WAITING : loaded ? heat(c.touch.length) : WAITING;
       const on = focus.who ? c.who === focus.who : c.vi === v;
-      hubs.setColorAt(i, col(tone, on || i === pinned ? 1.45 : focus.who ? 0.3 : 0.85));   // above 1 the bloom takes it: the spine glows in its heat
+      hubs.setColorAt(i, col(tone, on || i === pinned ? 1.45 : focus.who ? 0.3 : 0.85 + 0.6 * w));   // above 1 the bloom takes it: the spine glows in its heat
     });
     if (hubs.instanceColor) {
       hubs.instanceColor.needsUpdate = true;
@@ -1004,6 +1042,9 @@ export function createTower(box, hooks = {}) {
   function pickVersion(vi) {
     focus.v = vi;
     if (vi >= 0) {
+      setWhole(false);
+    }
+    if (vi >= 0) {
       const from = vi ? versions[vi - 1].ci + 1 : 0;
       const to = versions[vi].ci;
       const yMid = (commits[from].y + commits[to].y) / 2;
@@ -1033,10 +1074,15 @@ export function createTower(box, hooks = {}) {
         playing = false;
         playBtn.textContent = 'PLAY AGAIN';
         turning = 20;
+        setWhole(look.atEnd === 'all');                // grown: the whole tower lit
       }
     }
     if (!threads) {
       return;
+    }
+    {
+      const want = wholeWanted() ? 1 : 0;
+      whole.x = want > whole.x ? Math.min(want, whole.x + dt / 1.2) : Math.max(want, whole.x - dt / 0.5);
     }
     paint();
     const v = litV();
@@ -1059,7 +1105,7 @@ export function createTower(box, hooks = {}) {
     threads.instanceMatrix.needsUpdate = true;
     touches.forEach((t, i) => {
       const c = commits[t.ci];
-      if (t.ci > done || (pinned >= 0 ? t.ci !== pinned : focus.who ? c.who !== focus.who : c.vi !== v) || (focus.part >= 0 && t.file.part !== focus.part)) {
+      if (t.ci > done || (pinned >= 0 ? t.ci !== pinned : focus.who ? c.who !== focus.who : c.vi !== v && whole.x < 0.5) || (focus.part >= 0 && t.file.part !== focus.part)) {
         beads.setMatrixAt(i, zero);
         return;
       }
@@ -1080,7 +1126,7 @@ export function createTower(box, hooks = {}) {
       }
       const y1 = i === done ? Math.max(c.y1, yNow) : c.y1;
       const h = Math.max(0.05, y1 - c.y0);
-      const r = i === pinned ? SPINE_R * 2 : i === done && playing ? SPINE_R * 1.6 : c.vi === v ? SPINE_R : SPINE_R * 0.75;
+      const r = i === pinned ? SPINE_R * 2 : i === done && playing ? SPINE_R * 1.6 : c.vi === v ? SPINE_R : SPINE_R * (0.75 + 0.25 * whole.x);
       m4.compose(v3.set(0, c.y0 + h * 0.06, 0), q.identity(), s3.set(r, h * 0.88, r));
       hubs.setMatrixAt(i, m4);
     });
@@ -1113,8 +1159,9 @@ export function createTower(box, hooks = {}) {
     u.uDone.value = done;
     // the light of one commit only: the one held, or beside the spine and in the slice the one of the moment
     const one = pinned >= 0 && pinned <= done ? pinned : mode === 'along' || mode === 'slice' ? done : -1;
-    u.uLitFrom.value = one >= 0 ? one : focus.who ? 1 : v >= 0 ? (v ? versions[v - 1].ci + 1 : 0) : 0;
-    u.uLitTo.value = one >= 0 ? one : focus.who ? 0 : v >= 0 ? versions[v].ci : commits.length;
+    const calm = whole.x > 0.5 && one < 0;
+    u.uLitFrom.value = one >= 0 ? one : focus.who ? 1 : calm ? (playing ? done : 1) : v >= 0 ? (v ? versions[v - 1].ci + 1 : 0) : 0;
+    u.uLitTo.value = one >= 0 ? one : focus.who ? 0 : calm ? (playing ? done : 0) : v >= 0 ? versions[v].ci : commits.length;
     u.uPart.value = focus.part;
     u.uHover.value = hoverCommit >= 0 ? hoverCommit : pinned <= done ? pinned : -9;
     u.uNew.value = one >= 0 ? one : playing ? done : -9;
@@ -1211,7 +1258,7 @@ export function createTower(box, hooks = {}) {
     when.textContent = `${done + 1} of ${commits.length} commits`;
     moving = playing || turning > 0 || Math.abs(yNow - top) > 0.01 || Math.abs(camD.v) > 0.05 || Math.abs(camY.v) > 0.02 ||
       Math.abs(wantD - camD.x) > 0.5 || Math.abs(wantY - camY.x) > 0.2 || Math.abs(cam.el - camE.x) > 0.002 || dragging ||
-      (mode === 'follow' && !still) || (look.names && shown2.some((n) => nameA(n) > 0 && clock - n.at < NAME_S + 1));
+      (mode === 'follow' && !still) || whole.x !== (wholeWanted() ? 1 : 0) || (look.names && shown2.some((n) => nameA(n) > 0 && clock - n.at < NAME_S + 1));
   }
   let moving = false;
 
@@ -1369,6 +1416,7 @@ export function createTower(box, hooks = {}) {
     view.lift = 0;
     playing = !still;
     playBtn.textContent = playing ? 'PAUSE' : 'PLAY';
+    setWhole(playing ? look.grow === 'all' : look.atEnd === 'all');   // growing: the version being written
     wake();
   }
   playBtn.addEventListener('click', () => {
@@ -1514,6 +1562,9 @@ export function createTower(box, hooks = {}) {
     if (n >= 1 && n <= VIEWS.length) {
       setView(VIEWS[n - 1].id);
       ev.preventDefault();
+    } else if (ev.key === 'l' || ev.key === 'L') {
+      lightAll(!wholeOn);
+      ev.preventDefault();
     } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowRight') {
       stepCommit(1);
       ev.preventDefault();
@@ -1546,7 +1597,7 @@ export function createTower(box, hooks = {}) {
     const v = litV();
     const p = new THREE.Vector3();
     for (const t of touches) {
-      if (t.ci <= done && commits[t.ci].vi === v && (focus.part < 0 || t.file.part === focus.part)) {
+      if (t.ci <= done && (commits[t.ci].vi === v || whole.x >= 0.5) && (focus.part < 0 || t.file.part === focus.part)) {
         look(p.set(t.file.x, commits[t.ci].y, t.file.z), { t });
       }
     }
@@ -1622,6 +1673,12 @@ export function createTower(box, hooks = {}) {
       if (o.spine === 'heat' || o.spine === 'who') {
         look.spine = o.spine;
       }
+      if (o.grow === 'version' || o.grow === 'all') {
+        look.grow = o.grow;
+      }
+      if (o.atEnd === 'version' || o.atEnd === 'all') {
+        look.atEnd = o.atEnd;
+      }
       if (typeof o.background === 'string' && /^#[0-9a-f]{6}$/i.test(o.background)) {
         look.background = o.background;
       }
@@ -1644,6 +1701,9 @@ export function createTower(box, hooks = {}) {
     /* one person's commits lit alone, '' for all again */
     setWho(who) {
       focus.who = who || '';
+      if (focus.who) {
+        setWhole(false);
+      }
       painted = '';
       if (hooks.onFocus) {
         told();
@@ -1676,6 +1736,7 @@ export function createTower(box, hooks = {}) {
       started = true;
       if (still) {
         seek(commits.length);
+        setWhole(look.atEnd === 'all');
         wake();
         return;
       }
@@ -1813,7 +1874,7 @@ export function createTower(box, hooks = {}) {
         version: litV() >= 0 && versions[litV()] ? versions[litV()].name : '', done, commits: commits.length, files: files.size };
     },
     state() {
-      return { now, end: END, done, commits: commits.length, playing, version: litV(), part: focus.part, mode, cam: { y: camY.x, d: camD.x, az: cam.az, el: camE.x } };
+      return { now, end: END, done, commits: commits.length, playing, version: litV(), part: focus.part, mode, allLit: wholeOn, cam: { y: camY.x, d: camD.x, az: cam.az, el: camE.x } };
     },
   };
 }

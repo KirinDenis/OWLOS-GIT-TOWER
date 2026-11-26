@@ -375,7 +375,7 @@ function ending(ctx, L, title, web, page, a) {
 /* make the film. tower: tower.js's; title: owner/name; web: its address; page: this page's address; closed: the
  * repository is not public (the plaque on every frame); seconds: the
  * growing part's length; onFrame(i, n) after each frame; signal: an AbortSignal to stop. gives the MP4 as a Blob */
-export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web, page, closed = false, onFrame = () => {}, signal } = {}) {
+export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web, page, closed = false, light = 'all', onFrame = () => {}, signal } = {}) {
   const codec = await canFilm(shape);
   if (!codec) {
     throw new Error('this browser cannot encode H.264 video');
@@ -416,6 +416,8 @@ export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web
   encoder.configure({ codec, width: L.w, height: L.h, bitrate: shape === 'tall' ? 14e6 : 12e6, framerate: FPS });
 
   const was = tower.mode;                            // the film is from the side; the view chosen comes back after
+  const wasGrow = tower.options({}).grow;            // in a film the whole tower lit while it grows, unless asked not
+  tower.options({ grow: light === 'version' ? 'version' : 'all' });
   tower.manual(true);
   tower.size(acc.width, acc.height, 1);
   const total = tower.state().end;
@@ -501,6 +503,7 @@ export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web
     }
     tower.size(null);
     tower.manual(false);
+    tower.options({ grow: wasGrow });
     if (was && was !== 'side') {
       tower.view(was);
     }

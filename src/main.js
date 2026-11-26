@@ -99,7 +99,8 @@ let focusNow = { v: -1, part: -1, moved: false };
  * as it was, so an old or hand-made file does no harm */
 const OPT_KEY = 'owlos-git-tower-options';
 const FIRST = Object.freeze({ width: 'birth', skin: true, hint: true, caption: true, glow: 1, glowFrom: 0.38, dim: 0.36, turn: 1,
-  background: '#03081a', beam: true, sparks: true, names: true, labels: true, spine: 'heat', partColours: {} });
+  background: '#03081a', beam: true, sparks: true, names: true, labels: true, spine: 'heat', partColours: {},
+  grow: 'version', atEnd: 'all', filmLight: 'all' });
 const FILE_KIND = 'owlos-git-tower-settings';
 function cleanOpts(o) {
   const out = {};
@@ -117,6 +118,8 @@ function cleanOpts(o) {
     } else if (k === 'width' && (o[k] === 'birth' || o[k] === 'even')) {
       out[k] = o[k];
     } else if (k === 'spine' && (o[k] === 'heat' || o[k] === 'who')) {
+      out[k] = o[k];
+    } else if ((k === 'grow' || k === 'atEnd' || k === 'filmLight') && (o[k] === 'version' || o[k] === 'all')) {
       out[k] = o[k];
     } else if (k === 'background' && typeof o[k] === 'string' && /^#[0-9a-f]{6}$/i.test(o[k])) {
       out[k] = o[k];
@@ -139,15 +142,17 @@ try {
   // nothing kept or not readable: the first look
 }
 const towerOpts = () => {
-  const { hint, caption, ...rest } = opts;
+  const { hint, caption, filmLight, ...rest } = opts;
   return { ...rest, calmWheel: EMBED };
 };
 function optsShown() {
   for (const r of document.querySelectorAll('input[name="width"]')) {
     r.checked = r.value === opts.width;
   }
-  for (const r of document.querySelectorAll('input[name="spine"]')) {
-    r.checked = r.value === opts.spine;
+  for (const name of ['spine', 'grow', 'atEnd', 'filmLight']) {
+    for (const r of document.querySelectorAll(`input[name="${name}"]`)) {
+      r.checked = r.value === opts[name];
+    }
   }
   $('skin').checked = opts.skin;
   $('skin').disabled = opts.width !== 'birth';
@@ -187,7 +192,9 @@ function optsApply() {
 }
 function optsChanged() {
   opts.width = document.querySelector('input[name="width"]:checked').value;
-  opts.spine = document.querySelector('input[name="spine"]:checked')?.value || opts.spine;
+  for (const name of ['spine', 'grow', 'atEnd', 'filmLight']) {
+    opts[name] = document.querySelector(`input[name="${name}"]:checked`)?.value || opts[name];
+  }
   opts.skin = $('skin').checked;
   opts.hint = $('hintline').checked;
   for (const el of document.querySelectorAll('[data-opt]')) {
@@ -196,7 +203,7 @@ function optsChanged() {
   }
   optsApply();
 }
-for (const el of document.querySelectorAll('input[name="width"], input[name="spine"], #skin, #hintline, [data-opt]')) {
+for (const el of document.querySelectorAll('input[name="width"], input[name="spine"], input[name="grow"], input[name="atEnd"], input[name="filmLight"], #skin, #hintline, [data-opt]')) {
   el.addEventListener(el.type === 'range' || el.type === 'color' ? 'input' : 'change', optsChanged);
 }
 /* the parts' colours: one a part of the repository shown, kept by its name, so a look made for one repository
@@ -872,6 +879,7 @@ $('filmgo').addEventListener('click', async () => {
       web: model.web || '',
       page: pageAddress(),
       closed: Boolean(model.info && model.info.closed),
+      light: opts.filmLight,
       signal: filming.signal,
       onFrame: (i, n, made) => {
         view.dataset.words = `MAKING THE VIDEO ${Math.round((i / n) * 100)}%  ·  FRAME ${i} OF ${n}, ${made} ENCODED  ·  ${codec}`;

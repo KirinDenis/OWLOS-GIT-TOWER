@@ -190,6 +190,31 @@ a token or wait; here is your model, here the views, here the button to make a v
 *Lesson: a tool whose point is a picture gives the picture the screen and lays the few controls a newcomer needs
 over it, each where it is used; everything else waits behind one button.*
 
+### One layer lit, or the whole tower (2026-11-26)
+
+"Sometimes the whole tower glows, sometimes it is grey with only the top lit; I cannot catch when." The rule was
+one version lit, the rest dim, and two things made it look random: a repository without versions has every commit in
+"no version", which counted as lit, so all of it glowed; and read from the API, the tags come after the commits, so
+the tower glowed whole until they came and then went grey. The maintainer: "studying a layer, it must be lit alone;
+the whole view, and a video even more, want all of it lit". Now:
+
+- while it grows, the version being written is lit; when it has grown, the whole tower lights up over 1.2 s;
+- a floor, a person or a held commit lights that alone (the whole fades out in 0.5 s); letting it go lights all again;
+- with the whole lit, the arcs are only the newest commit's while growing and none at rest, so it is not a haze; all
+  beads are shown;
+- in a film the whole tower is lit while it grows; settings for each: while growing, when grown, in the video.
+
+Measured on the radar's 52 commits (bright pixels of the picture): grown 32 700, a floor picked 7 500, let go 32 700.
+
+Then the maintainer: "a switch after all: light all, or leave the active; growing turns the switch off, grown turns
+it on, a click on the spine turns it off, then by hand I turn it on when I want". So the rule became a visible
+switch, ALL LIT (key L), last among the views, filled when on: the tower moves it (off when growing starts, on when
+grown, off when a commit is held, a floor or a person picked, on with SHOW ALL AGAIN) and the person moves it by hand
+at any time; on by hand lets go of a floor or a person picked, a held commit stays held with all lit round it.
+*Lesson: an automatic state the person cannot see is a puzzle; the same state as a switch they see move, and can
+move themselves, is a tool.*
+*Lesson: a state that changes by itself, on data arriving, reads as a bug; tie what is lit to what the person did.*
+
 ### The people, the look, and the settings as a file (2026-11-26)
 
 With the fine settings out of the way, new ones cost the newcomer nothing, so they went in freely.
