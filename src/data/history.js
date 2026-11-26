@@ -137,8 +137,12 @@ export function versionsFromTags(commits, tags, mergeShas = new Map()) {
       return byMonth ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` : String(d.getUTCFullYear());
     };
     versions = [];
+    // by the newest date so far: in history order the dates jump back (a change written long before it was merged,
+    // as rust-lang/rust's are), and by its own date 2025, 2026, 2025 made a floor at each jump [the maintainer saw it]
+    let latest = -Infinity;
     commits.forEach((c, i) => {
-      const y = nameOf(c);
+      latest = Math.max(latest, c.t);
+      const y = nameOf({ t: latest });
       const last = versions[versions.length - 1];
       if (last && last.name === y) {
         last.ci = i;

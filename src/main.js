@@ -496,19 +496,17 @@ function tellState(st) {
   }
   $('state').innerHTML = lines.map((l) => `<p>${l}</p>`).join('');
   // the bar's one line: how much is here and what it is doing
-  const count = model && model.commits.length ? `<b>${model.commits.length}</b> commits` : '';
+  const count = model && model.commits.length ? `${model.partial ? 'the newest ' : ''}<b>${model.commits.length}</b> commits` : '';
   const doing = st.error ? `<span class="bad">${esc(st.error.words)}</span>`
     : st.held && !st.finished ? 'reading GitHub is stopped'
       : st.waiting ? `the hour's requests are used up, it goes on at <b>${clockOf(st.waiting)}</b>`
         : !st.finished ? esc(st.words) : 'all of it here';
   $('status').innerHTML = [count, doing].filter(Boolean).join(' &middot; ');
-  // more requests needed than GitHub gives without a key: a token, or wait. asked once a repository, by itself only
-  // when the hour is used up; while it still reads, a chip on the bar asks it
+  // more requests needed than GitHub gives without a key: a token, or wait. never opened by itself: people who came
+  // from a link to look read a card asking for a token as the page not working ("wants me to donate tokens or
+  // something" [a visitor, 2026-11-26]). a chip on the bar offers it, and the tower says what it waits for
   const tight = !st.finished && !st.error && b.limit && b.limit <= 60;
-  if (st.waiting && !askDone.has(askKey) && !EMBED) {
-    askDone.add(askKey);
-    askOpen(true);
-  }
+  tellReading(st);
   $('askwhy').innerHTML = st.waiting ? `The hour's requests are used up; it goes on by itself at <b>${clockOf(st.waiting)}</b>.`
     : 'GitHub answers a page without a key 60 times an hour, and a repository this big needs more.';
   $('askchip').hidden = !(tight || st.waiting) || !$('ask').hidden;
@@ -517,9 +515,26 @@ function tellState(st) {
   $('hold').textContent = st.held ? 'GO ON READING GITHUB' : 'STOP READING GITHUB';
 }
 
+/* over the tower, while its first picture is coming: what it is reading, or what it waits for, in a few plain words.
+ * the line on the bar was too small to see, and visitors took the bare tower for the whole of it ("just a plain
+ * cylinder ... no indication" [visitors, 2026-11-26]). gone once each version's changes are in */
+const FIRST_PASSES = ['repo', 'commits', 'tree', 'tags', 'coarse'];
+function tellReading(st) {
+  const box = $('reading');
+  const first = !st.finished && !st.error && FIRST_PASSES.includes(st.phase);
+  if (!first || st.held) {
+    box.hidden = true;
+    return;
+  }
+  const step = st.phase === 'coarse' && st.coarseTotal ? ` (${Math.min(st.coarseDone + 1, st.coarseTotal)} of ${st.coarseTotal})` : '';
+  box.innerHTML = st.waiting
+    ? `<b>The tower is not finished yet.</b><br>GitHub answers 60 requests an hour without a token, and this hour's are used up. ` +
+      `It goes on by itself at <b>${clockOf(st.waiting)}</b>, or sooner with a token (the chip at the top).`
+    : `<b>Reading the history from GitHub</b><br>${esc(st.words)}${step}`;
+  box.hidden = false;
+}
+
 /* the token or wait card */
-const askDone = new Set();
-let askKey = '';
 let lastState = null;
 function askOpen(on) {
   $('ask').hidden = !on || Boolean(readToken());
@@ -583,10 +598,7 @@ async function open(input, { push = true } = {}) {
   }
   $('hello').hidden = true;
   $('go').hidden = false;
-  askKey = `${repo.owner}/${repo.name}`.toLowerCase();
-  if (!askDone.has(askKey)) {
-    askOpen(false);
-  }
+  askOpen(false);
   if (loading) {
     loading.stop();
   }
@@ -731,8 +743,10 @@ const storedHistory = (repo) => {
 };
 function alsoShown(repo) {
   const key = `${repo.owner}/${repo.name}`.toLowerCase();
-  const others = showcase.filter((x) => x.repo.toLowerCase() !== key);
-  $('also').innerHTML = showcase.length && others.length < showcase.length
+  // "also": false keeps a repository stored (it opens in one request) without offering it beside the others: a
+  // repository a post links to, not one of ours
+  const others = showcase.filter((x) => x.repo.toLowerCase() !== key && x.also !== false);
+  $('also').innerHTML = showcase.length && showcase.some((x) => x.repo.toLowerCase() === key) && others.length
     ? `ALSO ${others.map((x) => `<a href="?repo=${esc(x.repo)}">${esc(x.name || x.repo)}</a>`).join(' ')}` : '';
   $('also').hidden = !$('also').innerHTML;
 }
@@ -788,7 +802,7 @@ async function historyFrom(address) {
       return null;
     }
     const text = await res.text();
-    if (text.length > 64e6) {
+    if (text.length > 200e6) {                         // rust-lang/rust is 163 million: 1.3 GB in the tab [measured]
       return null;
     }
     const m = parseHistoryText(text);

@@ -14,6 +14,8 @@ import { commitsFromPages, versionsFromTags, setDetail } from './history.js';
 const HELD = Symbol('held');                           // asked while the reading is stopped, and not in the browser
 const COARSE_MAX = 24;                                 // comparisons in the coarse pass at most: the film is watchable
 const PAGES_MAX = 400;                                 // 40000 commits: beyond that the page says so and stops
+const FIRST_PICTURE = COARSE_MAX + 8;                  // the requests the first picture needs after the list: the
+                                                       // tree, the tags, the first commit, the comparisons, a spare
 
 /* source: github.js's; onChange(model, state) after each step that changes the picture or the state.
  * state: { phase, done, total, words, limit: { remaining, limit, reset }, waiting, error } */
@@ -105,6 +107,13 @@ export function startLoading(source, { cache = null, onChange = () => {}, reserv
     model.commits = commitsFromPages(raw);
     tell();
     while (!complete && raw.length < PAGES_MAX * 100) {
+      // without a token, the list stops while the first picture still fits in the hour: a list of 6000 commits is 60
+      // requests, the whole hour, and the visitor saw a bare tower ("just a plain cylinder" [2026-11-26]). the newest
+      // part with its files first; the older commits come next hour (the list kept goes on back from its oldest)
+      const b = source.budget;
+      if (b.limit && b.limit <= 60 && b.remaining >= 0 && b.remaining < FIRST_PICTURE) {
+        break;
+      }
       const oldest = raw[raw.length - 1];
       if (!oldest.parents.length) {
         complete = true;
@@ -120,8 +129,10 @@ export function startLoading(source, { cache = null, onChange = () => {}, reserv
       model.commits = commitsFromPages(raw);
       tell();
     }
+    model.partial = !complete;                         // only the newest part of the history, for now
     if (!complete) {
-      state.words = `the newest ${raw.length} commits: more than this page reads`;
+      state.words = raw.length >= PAGES_MAX * 100 ? `the newest ${raw.length} commits: more than this page reads`
+        : `the newest ${raw.length} commits for now: the older ones on a later visit, or now with a token`;
     }
     if (!raw.length) {
       throw new ApiError('empty', 'the branch has no commits');

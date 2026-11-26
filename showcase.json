@@ -1,4 +1,5 @@
 [
   { "repo": "kirindenis/OWLOS-FLIGHT-RADAR", "name": "OWLOS Flight Radar" },
-  { "repo": "KirinDenis/owlos", "name": "OWLOS" }
+  { "repo": "KirinDenis/owlos", "name": "OWLOS" },
+  { "repo": "e2002/yoradio", "name": "yoRadio", "also": false }
 ]

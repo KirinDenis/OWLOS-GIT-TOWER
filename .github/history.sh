@@ -15,7 +15,10 @@
 set -euo pipefail
 declare -A tagged=()
 while IFS= read -r tag; do
-  at=$(git rev-list -n 1 --no-merges "$tag" 2>/dev/null || true)
+  # where the tag's history meets this branch: a tag on a release branch (rust-lang/rust tags 1.x on its stable
+  # branch) stands where that release left the main line; a tag on this branch, at itself
+  base=$(git merge-base "$tag" HEAD 2>/dev/null || true)
+  at=$(git rev-list -n 1 --no-merges "${base:-$tag}" 2>/dev/null || true)
   if [ -n "$at" ]; then
     tagged[$at]+="T"$'\t'"$tag"$'\n'
   fi
@@ -36,7 +39,8 @@ while IFS= read -r line; do
       fi
       git show --numstat -M --format= "$sha" | sed 's/^/N\t/' ;;
     *)
-      st=${line%%$'\t'*}                         # A, M, D, or R and how alike: R097
+      st=${line%%$'\t'*}                        # A, M, D, R and how alike (R097), T a file's type changed
+      case "$st" in T*) st=M ;; esac               # a link made a file or back: changed, never a tag line
       printf '%s\t%s\n' "${st:0:1}" "${line#*$'\t'}" ;;
   esac
 done

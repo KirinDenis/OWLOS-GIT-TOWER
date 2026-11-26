@@ -284,6 +284,27 @@ built, and why the token is not the main way:
 - Tested in the pane on a host page with the frame: the radar's history.txt read in one request (52 commits, 15
   versions, hashes), the wheel not taken until a click, ctrl and the wheel taken.
 
+## What visitors from a post saw (2026-11-26)
+
+A post linked to a repository read through the API. Visitors wrote: "just a plain cylinder ... no indication", and
+"wants me to donate tokens or something". The tower stood bare (the commits came, their files did not yet) with only
+a small line on the bar, and when the hour's 60 requests were used the token card opened by itself. People behind
+one address (a phone network, an office) share those 60.
+
+- The token card never opens by itself now; the chip on the bar offers it.
+- Over the tower, until each version's changes are in: what it reads, in a few plain words, or, when the hour is
+  used up, that the tower is not finished, when it goes on by itself, and that a token makes it sooner.
+- A repository a post links to goes into `showcase.json` with `"also": false`: the workflow writes its history beside
+  the page, it opens in one request with nothing asked of the API, and it is not offered beside our own projects.
+- Measured as a stranger (an empty cache, a whole hour): e2002/yoradio, 341 commits and 60 tags, had its first files
+  at 2.3 s and its whole first picture at 10.4 s, 28 of 56 requests used. So the bare tower came from the hour
+  being used before the files: by an address shared with others, or by a big repository's list (a hundred commits a
+  request, 6000 commits the whole hour). Without a token the list now stops while the first picture (about 32
+  requests) still fits; the bar says "the newest N commits", and the older ones come on a later visit, which goes
+  on back from the oldest kept.
+- Test a link the way a stranger meets it: a fresh browser, and an address whose hour is whole. The maintainer's
+  own browser had its answers kept and showed the full tower.
+
 ## Speed and the frame loop
 
 - The frame time is clamped: `dt = max(0, min(0.05, (ms - last) / 1000 || 0.016))`. Without the `max(0, ...)` a frame
@@ -291,6 +312,30 @@ built, and why the token is not the main way:
   stepped by hand (capture-in-a-hidden-pane.md) [measured], fixed in all three views.
 - Threads, beads and hubs are three `InstancedMesh`es, one draw call each; the curves are `CatmullRomCurve3` through
   the part's gate [built].
+- **A big history** (rust-lang/rust: 239 thousand commits, 187 thousand files, 1.4 million changes) builds its model
+  in 5.5 s, draws a frame in about 50 ms and takes 1.3 GB in the tab [measured, the pane]. Two things broke first.
+  `Math.max(...all)` over the files overflowed the stack; it is a loop now. The commits' lights, at 18 pieces an arc,
+  were 25 million pieces and took the tab down. Now the arcs share about 3 million pieces (at least 2 an arc) and go
+  straight into typed arrays. A curve is made again when a spark wants it, not kept for each touch.
+  - Rust's own line only (from its first root, 177 thousand commits, 157 thousand files) for the film: the
+    subtrees' commits put their own folders at the top.
+  - With no tree, the parts come from the files living at the end. Counted over every file ever, rust-lang/rust was
+    src/ and tests/ only (its home before 2020), and compiler/ and library/ were lost in "the rest".
+  - Many arcs lit at once are each fainter (`uLitK`, full light up to 1500 lit arcs). Still, a picked version's
+    arcs meet at the axis in a bright knot, and the bloom turned the tops of 100 thousand threads into a white lid.
+  - A step (not the drawing) was 0.6 s: every frame set each thread's and bead's matrix and colour, 1.4 million of
+    them. Now they are all set only when what decides them changes (a part, the mode, a commit held, a person,
+    going back in time). Going on in time sets only the commits that came, a change of version only that
+    version's commits and the last one's, and every step only what moves: the open threads' tops, the newest
+    beads' flash, the spine's top. A whole recolour writes the colours' array itself with a colour made once a
+    part. Rust while growing: 8 to 10 ms a step, 33 ms on a new version [measured]. Checked by drawing the old
+    and the new tower side by side through twelve moments (playing, a floor picked, back in time, a part alone,
+    the slice, all lit, played again): not one pixel apart.
+  - A trap met: the new `place()` was quietly replaced by an older function of the same name further down (the
+    labels' `place()`), so nothing was placed at all. Function declarations in one scope: the last one wins.
+- **Floors a year go by the newest date so far.** In history order the dates jump back (a change written long
+  before it was merged), and by each commit's own date rust-lang/rust read through the API got 2025, 2026, 2025...,
+  a floor at each jump: six floors called 2026 [the maintainer's screenshot].
 - A browser without WebGL gets `null` from `startTower`, and the page keeps its other two views.
 - A view that was hidden when the window opened measures itself again when its tab is shown (`setActive` calls
   `refit()`); the CODE view had stayed fitted to a zero size [measured].

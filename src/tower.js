@@ -21,6 +21,8 @@ const R = 100;                                         // the floor's radius
 const R0 = 20;                                         // where the files begin, out from the axis
 const STEP_MAX = 3.4;                                  // a commit's height, at most
 const HEIGHT_MAX = 460;                                // the tower's height, at most: a long history steps finer
+const ARC_LIT = 1500;                                  // arcs lit at once at full light; more are fainter
+const ARC_PIECES = 3e6;                                // the commits' lights in all, about: straight pieces
 const TURN = 0.075;                                    // the tower's own slow turn while it plays, rad/s
 const BG = '#03081a';
 const LIT = 1;                                         // a thread's brightness in the version lit
@@ -115,6 +117,7 @@ uniform float uLitTo;
 uniform float uPart;
 uniform float uHover;
 uniform float uNew;
+uniform float uLitK;
 varying vec3 vColour;
 varying float vAlpha;
 varying float vDash;
@@ -122,7 +125,7 @@ void main() {
   bool seen = aCommit <= uDone + 0.5 && (uPart < -0.5 || abs(aPart - uPart) < 0.5);
   bool hover = abs(aCommit - uHover) < 0.5;
   bool lit = aCommit >= uLitFrom - 0.5 && aCommit <= uLitTo + 0.5;
-  vAlpha = seen && (lit || hover) ? (hover ? 1.0 : abs(aCommit - uNew) < 0.5 ? 0.95 : 0.38) : 0.0;
+  vAlpha = seen && (lit || hover) ? (hover ? 1.0 : abs(aCommit - uNew) < 0.5 ? 0.95 : 0.38 * uLitK) : 0.0;
   vColour = color;
   vDash = aDash;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -281,7 +284,7 @@ export function createTower(box, hooks = {}) {
 
   const arcMat = new THREE.ShaderMaterial({
     vertexShader: ARC_VS, fragmentShader: ARC_FS, ...additive,
-    uniforms: { uDone: { value: -1 }, uLitFrom: { value: 0 }, uLitTo: { value: -1 }, uPart: { value: -1 }, uHover: { value: -9 }, uNew: { value: -9 } },
+    uniforms: { uDone: { value: -1 }, uLitFrom: { value: 0 }, uLitTo: { value: -1 }, uPart: { value: -1 }, uHover: { value: -9 }, uNew: { value: -9 }, uLitK: { value: 1 } },
   });
 
   /* ---- the bloom: the picture drawn to a texture, its bright light blurred small twice, laid over it. only what
@@ -332,6 +335,11 @@ export function createTower(box, hooks = {}) {
   let files = new Map();
   let segs = [];
   let touches = [];
+  let segsFrom = [];                                   // per commit, the threads' stretches that begin there
+  let segsTo = [];                                     // and those that end there
+  // what the instances were last placed for: the same again, and only what moves is set (placeAll())
+  let placed = { segs: '', beads: '', hubs: '', done: -1, yNow: NaN, slice: false, v: -2 };
+  let openSegs = new Set();                            // stretches shown whose top is the glass of now
   let floors = [];
   let partLabels = [];
   let threads = null;
@@ -348,6 +356,7 @@ export function createTower(box, hooks = {}) {
   let skinLines = null;
   let skinSteps = [];
   let reach = new Float32Array(0);                     // how far out the files come by each commit
+  let arcsTo = new Float64Array(1);                    // the arcs of the commits before each: how many are lit at once
   let lastModel = null;
   /* how it looks, changed by options(): the page's SETTINGS, kept and shared as a file */
   const look = { glow: 1, glowFrom: 0.38, dim: DIM, background: BG, turn: 1, beam: true, sparks: true, names: true, labels: true,
@@ -418,6 +427,20 @@ export function createTower(box, hooks = {}) {
     });
   }
 
+  // a commit's light to one of its files: from the axis through its part's gate. made when it is wanted, not kept for
+  // each of a big history's million touches
+  function arcOf(c, t) {
+    const f = t.file;
+    const s = sectors[f.part];
+    const lift = Math.max(0.6, STEP * 0.5);
+    return new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, c.y, 0),
+      new THREE.Vector3(Math.cos(s.mid) * R0 * 0.8, c.y + lift * 0.47, Math.sin(s.mid) * R0 * 0.8),
+      new THREE.Vector3(Math.cos(f.a) * f.r * 0.55, c.y + lift * 0.65, Math.sin(f.a) * f.r * 0.55),
+      new THREE.Vector3(f.x, c.y, f.z),
+    ]);
+  }
+
   function setModel(model) {
     lastModel = model;
     const wasEnd = done >= commits.length - 1;
@@ -468,7 +491,23 @@ export function createTower(box, hooks = {}) {
 
     // the floor plan, from the newest tree when there is one: it does not move as the commits come in
     const treeFiles = model.tree ? model.tree.files : [];
-    const p = partsOf(treeFiles.length ? treeFiles : [...new Set(commits.flatMap((c) => c.ops.map((o) => o[2] || o[1])))].map((path) => ({ path, size: 1 })));
+    // with no tree, the files living at the end: the repository as it is now, not every file it ever had. by all of them
+    // rust-lang/rust was src/ and tests/ only, its old home, and compiler/ and library/ were lost in "the rest"
+    const living = () => {
+      const now = new Set();
+      for (const c of commits) {
+        for (const [op, a, b] of c.ops) {
+          if (op === 'D' || op === 'R') {
+            now.delete(a);
+          }
+          if (op !== 'D') {
+            now.add(op === 'R' && b ? b : a);
+          }
+        }
+      }
+      return now.size ? now : new Set(commits.flatMap((c) => c.ops.map((o) => o[2] || o[1])));
+    };
+    const p = partsOf(treeFiles.length ? treeFiles : [...living()].map((path) => ({ path, size: 1 })));
     parts = p.parts.map((pt) => (look.partColours[pt.name] ? { ...pt, colour: look.partColours[pt.name] } : pt));
     // the people: by how many commits, each a colour of their own
     {
@@ -502,6 +541,10 @@ export function createTower(box, hooks = {}) {
       rOf.set(fl.path, outAt(k + 0.5));
     });
     reach = new Float32Array(n);
+    arcsTo = new Float64Array(n + 1);
+    commits.forEach((c, i) => {
+      arcsTo[i + 1] = arcsTo[i] + c.touch.length;
+    });
     {
       let k = 0;
       for (let i = 0; i < n; i++) {
@@ -555,7 +598,10 @@ export function createTower(box, hooks = {}) {
       })();
       Object.assign(f, at);
     }
-    const maxSum = Math.max(1, ...[...files.values()].map((f) => f.total));
+    let maxSum = 1;                                    // not Math.max(...all): 187 thousand files overflow the stack
+    for (const f of files.values()) {
+      maxSum = Math.max(maxSum, f.total);
+    }
 
     // the newest tree's whole shape on the ground, faint: every file a point in its part's colour
     if (treeFiles.length) {
@@ -621,11 +667,21 @@ export function createTower(box, hooks = {}) {
     threads.count = segs.length;
     threads.frustumCulled = false;
     world.add(threads);
+    segsFrom = Array.from({ length: n }, () => []);
+    segsTo = Array.from({ length: n }, () => []);
+    segs.forEach((sg, i) => {
+      segsFrom[sg.from].push(i);
+      if (sg.to !== null) {
+        segsTo[sg.to].push(i);
+      }
+    });
+    placed = { segs: '', beads: '', hubs: '', done: -1, yNow: NaN, slice: false, v: -2 };
 
     // the beads: each touch on its thread, as big as how many lines it changed; the commits' beads on the axis
     touches = [];
     for (const f of files.values()) {
       for (const t of f.touches) {
+        t.bi = touches.length;
         touches.push(t);
       }
     }
@@ -657,45 +713,54 @@ export function createTower(box, hooks = {}) {
     world.add(hubs);
 
     // the light from each commit to its files, curved through its part's gate, in one buffer
+    // a long history gets fewer pieces an arc, so the buffer stays near ARC_PIECES pieces in all: rust-lang/rust has
+    // 1.4 million arcs, and 18 pieces each was 25 million, more than the tab's memory [measured]
     {
-      const pos = [];
-      const cl = [];
-      const ci = [];
-      const pa = [];
-      const dash = [];
+      let arcsN = 0;
+      for (const c of commits) {
+        arcsN += c.touch.length;
+      }
+      const pieces = clamp(Math.floor(ARC_PIECES / Math.max(1, arcsN)), 2, 18);
+      const segN = arcsN * pieces;
+      const pos = new Float32Array(segN * 6);
+      const cl = new Float32Array(segN * 6);
+      const ci = new Float32Array(segN * 2);
+      const pa = new Float32Array(segN * 2);
+      const dash = new Float32Array(segN * 2);
+      const from = new THREE.Color();
+      const c1 = new THREE.Color();
+      let w = 0;
       commits.forEach((c, k) => {
-        const hub = new THREE.Vector3(0, c.y, 0);
-        const lift = Math.max(0.6, STEP * 0.5);
         for (const t of c.touch) {
           const f = t.file;
-          const s = sectors[f.part];
-          const gate = new THREE.Vector3(Math.cos(s.mid) * R0 * 0.8, c.y + lift * 0.47, Math.sin(s.mid) * R0 * 0.8);
-          const near = new THREE.Vector3(Math.cos(f.a) * f.r * 0.55, c.y + lift * 0.65, Math.sin(f.a) * f.r * 0.55);
-          const curve = new THREE.CatmullRomCurve3([hub, gate, near, new THREE.Vector3(f.x, c.y, f.z)]);
-          const pts = curve.getPoints(18);
+          const pts = arcOf(c, t).getPoints(pieces);
           const to = col(t.op === 'D' ? GONE : parts[f.part].colour);
-          const from = to.clone().multiplyScalar(0.2);
+          from.copy(to).multiplyScalar(0.2);
           let along = 0;
           for (let j = 0; j < pts.length - 1; j++) {
-            pos.push(pts[j].x, pts[j].y, pts[j].z, pts[j + 1].x, pts[j + 1].y, pts[j + 1].z);
-            const c1 = from.clone().lerp(to, j / (pts.length - 1));
-            const c2 = from.clone().lerp(to, (j + 1) / (pts.length - 1));
-            cl.push(c1.r, c1.g, c1.b, c2.r, c2.g, c2.b);
-            ci.push(k, k);
-            pa.push(f.part, f.part);
+            pos.set([pts[j].x, pts[j].y, pts[j].z, pts[j + 1].x, pts[j + 1].y, pts[j + 1].z], w * 6);
+            c1.copy(from).lerp(to, j / (pts.length - 1));
+            cl.set([c1.r, c1.g, c1.b], w * 6);
+            c1.copy(from).lerp(to, (j + 1) / (pts.length - 1));
+            cl.set([c1.r, c1.g, c1.b], w * 6 + 3);
+            ci[w * 2] = k;
+            ci[w * 2 + 1] = k;
+            pa[w * 2] = f.part;
+            pa[w * 2 + 1] = f.part;
             const d = pts[j].distanceTo(pts[j + 1]) / 3;
-            dash.push(c.coarse ? along + 0.001 : 0, c.coarse ? along + d : 0);
+            dash[w * 2] = c.coarse ? along + 0.001 : 0;
+            dash[w * 2 + 1] = c.coarse ? along + d : 0;
             along += d;
+            w++;
           }
-          t.curve = curve;
         }
       });
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3));
-      g.setAttribute('aCommit', new THREE.Float32BufferAttribute(ci, 1));
-      g.setAttribute('aPart', new THREE.Float32BufferAttribute(pa, 1));
-      g.setAttribute('aDash', new THREE.Float32BufferAttribute(dash, 1));
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(cl, 3));
+      g.setAttribute('aCommit', new THREE.BufferAttribute(ci, 1));
+      g.setAttribute('aPart', new THREE.BufferAttribute(pa, 1));
+      g.setAttribute('aDash', new THREE.BufferAttribute(dash, 1));
       const arcs = new THREE.LineSegments(g, arcMat);
       arcs.frustumCulled = false;
       world.add(arcs);
@@ -907,33 +972,276 @@ export function createTower(box, hooks = {}) {
     seek(clamp(done + 1 + k, 1, commits.length));
     wake();
   }
+  /* where the threads, beads and the spine's stretches stand. a big history has a million and more (rust-lang/rust
+   * 1.4 million), and setting each one every step was 0.6 s a step [measured]. so all of them are set only when what
+   * decides them changes (the version, a part, the mode, a commit held, a person, going back in time); going on in
+   * time sets the commits that came, and every step only what moves: the open threads' tops, the newest beads'
+   * flash, the top of the spine */
+  function placeSeg(i) {
+    const s = segs[i];
+    if (s.from > done || (focus.part >= 0 && s.f.part !== focus.part) || (mode === 'slice' && s.to !== null && s.to <= done)) {
+      threads.setMatrixAt(i, zero);
+      return false;
+    }
+    const closed = s.to !== null && s.to <= done;
+    const y0 = commits[s.from].y;
+    const y1 = closed ? commits[s.to].y : yNow;
+    if (y1 <= y0 + 0.01) {
+      threads.setMatrixAt(i, zero);
+    } else {
+      m4.compose(v3.set(s.f.x, y0, s.f.z), q.identity(), s3.set(s.r, y1 - y0, s.r));
+      threads.setMatrixAt(i, m4);
+    }
+    return !closed;
+  }
+  const POP_S = 1.2;
+  function placeBead(t, v) {
+    const c = commits[t.ci];
+    if (t.ci > done || (pinned >= 0 ? t.ci !== pinned : focus.who ? c.who !== focus.who : c.vi !== v && whole.x < 0.5) || (focus.part >= 0 && t.file.part !== focus.part)) {
+      beads.setMatrixAt(t.bi, zero);
+      return;
+    }
+    const age = now - c.at;
+    const pop = playing && age < POP_S && age >= 0 ? 1 + 1.6 * Math.exp(-age * 3) : 1;   // a flash that decays
+    const k = t.size * pop;
+    m4.compose(v3.set(t.file.x, c.y, t.file.z), q.identity(), s3.set(k, k, k));
+    beads.setMatrixAt(t.bi, m4);
+  }
+  // the spine: each commit its own stretch of the rod, from halfway to the one before to halfway to the one after,
+  // a little gap at each end so commits far apart read as separate; where they come thick they make one coloured
+  // stretch. the top one grows up to the glass of now
+  function placeHub(i, v) {
+    const c = commits[i];
+    if (i > done) {
+      hubs.setMatrixAt(i, zero);
+      return;
+    }
+    const y1 = i === done ? Math.max(c.y1, yNow) : c.y1;
+    const h = Math.max(0.05, y1 - c.y0);
+    const r = i === pinned ? SPINE_R * 2 : i === done && playing ? SPINE_R * 1.6 : c.vi === v ? SPINE_R : SPINE_R * (0.75 + 0.25 * whole.x);
+    m4.compose(v3.set(0, c.y0 + h * 0.06, 0), q.identity(), s3.set(r, h * 0.88, r));
+    hubs.setMatrixAt(i, m4);
+  }
+  // the commits of version vi, first and last; none for -1
+  function spanOf(vi) {
+    if (vi < 0 || !versions[vi]) {
+      return [0, -1];
+    }
+    return [vi ? versions[vi - 1].ci + 1 : 0, versions[vi].ci];
+  }
+  // each commit of the versions in list, once
+  function eachOf(list, fn) {
+    const seen = new Set();
+    for (const vi of list) {
+      if (seen.has(vi)) {
+        continue;
+      }
+      seen.add(vi);
+      const [a, b] = spanOf(vi);
+      for (let i = a; i <= b && i < commits.length; i++) {
+        fn(i);
+      }
+    }
+  }
+  function placeAll(v) {
+    const d0 = placed.done;
+    const vWas = placed.v;
+    placed.v = v;
+    const back = done < d0;
+    const moved = Number.isNaN(placed.yNow) || Math.abs(yNow - placed.yNow) > 1e-4;
+    // the threads
+    const segKey = `${focus.part}:${mode}`;
+    let segsChanged = false;
+    if (segKey !== placed.segs || back) {
+      placed.segs = segKey;
+      openSegs = new Set();
+      for (let i = 0; i < segs.length; i++) {
+        if (placeSeg(i)) {
+          openSegs.add(i);
+        }
+      }
+      segsChanged = true;
+    } else {
+      for (let i = d0 + 1; i <= done; i++) {
+        for (const k of segsFrom[i]) {
+          if (placeSeg(k)) {
+            openSegs.add(k);
+          }
+          segsChanged = true;
+        }
+        for (const k of segsTo[i]) {
+          placeSeg(k);
+          openSegs.delete(k);
+          segsChanged = true;
+        }
+      }
+      if (moved && openSegs.size) {
+        for (const k of openSegs) {
+          placeSeg(k);
+        }
+        segsChanged = true;
+      }
+    }
+    if (segsChanged) {
+      threads.instanceMatrix.needsUpdate = true;
+    }
+    // the beads
+    const beadKey = `${pinned}:${focus.who}:${whole.x >= 0.5}:${focus.part}:${playing}`;
+    let beadsChanged = false;
+    if (beadKey !== placed.beads || back) {
+      placed.beads = beadKey;
+      for (const t of touches) {
+        placeBead(t, v);
+      }
+      beadsChanged = true;
+    } else {
+      if (vWas !== v && pinned < 0 && !focus.who && whole.x < 0.5) {   // another version: its beads and the last one's
+        eachOf([vWas, v], (i) => {
+          if (i <= done) {
+            for (const t of commits[i].touch) {
+              placeBead(t, v);
+              beadsChanged = true;
+            }
+          }
+        });
+      }
+      for (let i = d0 + 1; i <= done; i++) {
+        for (const t of commits[i].touch) {
+          placeBead(t, v);
+          beadsChanged = true;
+        }
+      }
+      if (playing) {                                   // the newest beads flash, and settle a little after
+        for (let i = done; i >= 0 && now - commits[i].at < POP_S + 0.3; i--) {
+          for (const t of commits[i].touch) {
+            placeBead(t, v);
+            beadsChanged = true;
+          }
+        }
+      }
+    }
+    if (beadsChanged) {
+      beads.instanceMatrix.needsUpdate = true;
+    }
+    // the spine
+    const hubKey = `${pinned}:${whole.x}:${playing}`;
+    if (hubKey !== placed.hubs || back) {
+      placed.hubs = hubKey;
+      for (let i = 0; i < commits.length; i++) {
+        placeHub(i, v);
+      }
+      hubs.instanceMatrix.needsUpdate = true;
+    } else {
+      if (vWas !== v) {
+        eachOf([vWas, v], (i) => placeHub(i, v));
+        hubs.instanceMatrix.needsUpdate = true;
+      }
+      if (done !== d0 || moved) {
+        for (let i = Math.max(0, d0); i <= done; i++) {
+          placeHub(i, v);
+        }
+        hubs.instanceMatrix.needsUpdate = true;
+      }
+    }
+    placed.done = done;
+    placed.yNow = yNow;
+    // the slice of time from above: each living file a dot on the glass of now, only in that mode
+    if (alive && (mode === 'slice' || placed.slice)) {
+      placed.slice = mode === 'slice';
+      const now1 = done >= 0 ? commits[done] : null;
+      const touched = new Set(now1 ? now1.touch.map((t) => t.file) : []);
+      fileList.forEach((fl, i) => {
+        const living = mode === 'slice' && fl.lives.some((l) => l.from <= done && (l.to === null || l.to > done)) &&
+          (focus.part < 0 || fl.part === focus.part);
+        if (!living) {
+          alive.setMatrixAt(i, zero);
+          return;
+        }
+        const k = touched.has(fl) ? 2.4 : 1.1;
+        m4.compose(v3.set(fl.x, yNow, fl.z), q.identity(), s3.set(k, k * 0.4, k));
+        alive.setMatrixAt(i, m4);
+      });
+      alive.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   let painted = '';
+  let paintedV = -2;
+  const tones = new Map();                             // a colour made once for each tone and brightness
+  const toneOf = (hex, k) => {
+    const key = `${hex}|${k}`;
+    let c = tones.get(key);
+    if (!c) {
+      c = col(hex, k);
+      tones.set(key, c);
+    }
+    return c;
+  };
+  /* the threads' and the spine's colours. a big history has a million and more, so a change of version (every few
+   * steps while rust-lang/rust grows) recolours only that version's commits and the last one's, and a whole pass
+   * writes the colours' array itself with a colour made once a part */
   function paint() {
     const v = litV();
     const w = wholeK();
-    const key = `${v}:${focus.part}:${pinned}:${focus.who}:${look.dim}:${look.spine}:${w}`;
-    if (key === painted || !threads) {
+    const base = `${focus.part}:${pinned}:${focus.who}:${look.dim}:${look.spine}:${w}`;
+    if ((base === painted && v === paintedV) || !threads) {
       return;
     }
-    painted = key;
+    const only = base === painted && pinned < 0 && !focus.who;
+    const vWas = paintedV;
+    painted = base;
+    paintedV = v;
     const held = pinned >= 0 && commits[pinned] ? new Set(commits[pinned].touch.map((t) => t.file)) : null;
-    segs.forEach((s, i) => {
+    const litC = parts.map((pt) => col(pt.colour, LIT));
+    const dimC = parts.map((pt) => col(pt.colour, look.dim + (LIT - look.dim) * w));
+    if (!threads.instanceColor && segs.length) {
+      threads.setColorAt(0, litC[segs[0].f.part]);
+    }
+    const ta = threads.instanceColor ? threads.instanceColor.array : null;
+    const setSeg = (i) => {
+      const sg = segs[i];
       // a commit held: only its files' threads lit, the rest of the tower stands dim round it
       // a person picked: the stretches of files their commits began lit, whatever the version
-      const lit = held ? held.has(s.f) : focus.who ? commits[s.from].who === focus.who : commits[s.from].vi === v && s.f.vers.has(v);
-      threads.setColorAt(i, col(parts[s.f.part].colour, lit ? LIT : look.dim + (LIT - look.dim) * w));
-    });
-    if (threads.instanceColor) {
-      threads.instanceColor.needsUpdate = true;
-    }
-    commits.forEach((c, i) => {
+      const lit = held ? held.has(sg.f) : focus.who ? commits[sg.from].who === focus.who : commits[sg.from].vi === v && sg.f.vers.has(v);
+      const c = lit ? litC[sg.f.part] : dimC[sg.f.part];
+      ta[i * 3] = c.r;
+      ta[i * 3 + 1] = c.g;
+      ta[i * 3 + 2] = c.b;
+    };
+    const setHub = (i) => {
+      const c = commits[i];
       const loaded = c.detail === 'full' || c.coarse;
       const tone = look.spine === 'who' ? colourOf.get(c.who) || WAITING : loaded ? heat(c.touch.length) : WAITING;
       const on = focus.who ? c.who === focus.who : c.vi === v;
-      hubs.setColorAt(i, col(tone, on || i === pinned ? 1.45 : focus.who ? 0.3 : 0.85 + 0.6 * w));   // above 1 the bloom takes it: the spine glows in its heat
-    });
+      hubs.setColorAt(i, toneOf(tone, on || i === pinned ? 1.45 : focus.who ? 0.3 : 0.85 + 0.6 * w));   // above 1 the bloom takes it: the spine glows in its heat
+    };
+    if (only) {
+      eachOf([vWas, v], (i) => {
+        if (ta) {
+          for (const k of segsFrom[i]) {
+            setSeg(k);
+          }
+        }
+        setHub(i);
+      });
+    } else {
+      if (ta) {
+        for (let i = 0; i < segs.length; i++) {
+          setSeg(i);
+        }
+      }
+      for (let i = 0; i < commits.length; i++) {
+        setHub(i);
+      }
+    }
+    if (threads.instanceColor) {
+      threads.instanceColor.needsUpdate = true;
+    }
     if (hubs.instanceColor) {
       hubs.instanceColor.needsUpdate = true;
+    }
+    if (only) {
+      return;
     }
     glass.forEach((g, i) => {
       if (g) {
@@ -947,7 +1255,7 @@ export function createTower(box, hooks = {}) {
     }
   }
 
-  function arrive(i, quiet) {
+  function arrive(i, quiet, wordsLater = false) {
     done = i;
     range.value = String(i + 1);
     const c = commits[i];
@@ -963,7 +1271,9 @@ export function createTower(box, hooks = {}) {
       }
     }
     if (!quiet) {
-      say(c);
+      if (!wordsLater) {
+        say(c);
+      }
       if (playing && look.names) {
         nameUp(c, i);
       }
@@ -1069,8 +1379,12 @@ export function createTower(box, hooks = {}) {
     clock += dt;
     if (playing) {
       now += dt;
+      const was = done;
       while (done + 1 < commits.length && commits[done + 1].at <= now) {
-        arrive(done + 1, false);
+        arrive(done + 1, false, true);
+      }
+      if (done !== was) {
+        say(commits[done]);                            // the words of the last that came: a big history brings hundreds a step
       }
       if (now >= END) {
         playing = false;
@@ -1090,65 +1404,7 @@ export function createTower(box, hooks = {}) {
     const v = litV();
     const top = done < 0 ? 0 : commits[done].y;
     yNow += (top - yNow) * (1 - Math.exp(-dt * 4));
-    segs.forEach((s, i) => {
-      if (s.from > done || (focus.part >= 0 && s.f.part !== focus.part) || (mode === 'slice' && s.to !== null && s.to <= done)) {
-        threads.setMatrixAt(i, zero);
-        return;
-      }
-      const y0 = commits[s.from].y;
-      const y1 = s.to !== null && s.to <= done ? commits[s.to].y : yNow;
-      if (y1 <= y0 + 0.01) {
-        threads.setMatrixAt(i, zero);
-        return;
-      }
-      m4.compose(v3.set(s.f.x, y0, s.f.z), q.identity(), s3.set(s.r, y1 - y0, s.r));
-      threads.setMatrixAt(i, m4);
-    });
-    threads.instanceMatrix.needsUpdate = true;
-    touches.forEach((t, i) => {
-      const c = commits[t.ci];
-      if (t.ci > done || (pinned >= 0 ? t.ci !== pinned : focus.who ? c.who !== focus.who : c.vi !== v && whole.x < 0.5) || (focus.part >= 0 && t.file.part !== focus.part)) {
-        beads.setMatrixAt(i, zero);
-        return;
-      }
-      const age = now - c.at;
-      const pop = playing && age < 1.2 && age >= 0 ? 1 + 1.6 * Math.exp(-age * 3) : 1;   // a flash that decays
-      const k = t.size * pop;
-      m4.compose(v3.set(t.file.x, c.y, t.file.z), q.identity(), s3.set(k, k, k));
-      beads.setMatrixAt(i, m4);
-    });
-    beads.instanceMatrix.needsUpdate = true;
-    // the spine: each commit its own stretch of the rod, from halfway to the one before to halfway to the one after,
-    // a little gap at each end so commits far apart read as separate; where they come thick they make one coloured
-    // stretch. the top one grows up to the glass of now
-    commits.forEach((c, i) => {
-      if (i > done) {
-        hubs.setMatrixAt(i, zero);
-        return;
-      }
-      const y1 = i === done ? Math.max(c.y1, yNow) : c.y1;
-      const h = Math.max(0.05, y1 - c.y0);
-      const r = i === pinned ? SPINE_R * 2 : i === done && playing ? SPINE_R * 1.6 : c.vi === v ? SPINE_R : SPINE_R * (0.75 + 0.25 * whole.x);
-      m4.compose(v3.set(0, c.y0 + h * 0.06, 0), q.identity(), s3.set(r, h * 0.88, r));
-      hubs.setMatrixAt(i, m4);
-    });
-    hubs.instanceMatrix.needsUpdate = true;
-    if (alive) {
-      const now1 = done >= 0 ? commits[done] : null;
-      const touched = new Set(now1 ? now1.touch.map((t) => t.file) : []);
-      fileList.forEach((fl, i) => {
-        const living = mode === 'slice' && fl.lives.some((l) => l.from <= done && (l.to === null || l.to > done)) &&
-          (focus.part < 0 || fl.part === focus.part);
-        if (!living) {
-          alive.setMatrixAt(i, zero);
-          return;
-        }
-        const k = touched.has(fl) ? 2.4 : 1.1;
-        m4.compose(v3.set(fl.x, yNow, fl.z), q.identity(), s3.set(k, k * 0.4, k));
-        alive.setMatrixAt(i, m4);
-      });
-      alive.instanceMatrix.needsUpdate = true;
-    }
+    placeAll(v);
     const fc = mode === 'side' ? (pinned <= done ? pinned : -1) : mode === 'along' || mode === 'slice' ? done : -1;
     if (fc !== toldCommit) {
       toldCommit = fc;
@@ -1167,6 +1423,12 @@ export function createTower(box, hooks = {}) {
     u.uPart.value = focus.part;
     u.uHover.value = hoverCommit >= 0 ? hoverCommit : pinned <= done ? pinned : -9;
     u.uNew.value = one >= 0 ? one : playing ? done : -9;
+    {
+      // many arcs lit at once are each fainter: tens of thousands added up were a white blot over a big tower
+      const a = clamp(Math.round(u.uLitFrom.value), 0, commits.length);
+      const b = clamp(Math.min(Math.round(u.uLitTo.value), done) + 1, a, commits.length);
+      u.uLitK.value = clamp(ARC_LIT / Math.max(1, arcsTo[b] - arcsTo[a]), 0.015, 1);
+    }
     // sparks out along the newest commit's light, the first second after it came
     const sp = sparkGeo.attributes.position.array;
     const sc = sparkGeo.attributes.color.array;
@@ -1180,7 +1442,7 @@ export function createTower(box, hooks = {}) {
           if (focus.part >= 0 && t.file.part !== focus.part) {
             return;
           }
-          const p = t.curve.getPoint(run);
+          const p = arcOf(c, t).getPoint(run);
           sp[k * 3] = p.x;
           sp[k * 3 + 1] = p.y;
           sp[k * 3 + 2] = p.z;
@@ -1763,10 +2025,15 @@ export function createTower(box, hooks = {}) {
       fileList = [];
       segs = [];
       touches = [];
+      segsFrom = [];
+      segsTo = [];
+      openSegs = new Set();
+      placed = { segs: '', beads: '', hubs: '', done: -1, yNow: NaN, slice: false, v: -2 };
       floors = [];
       partLabels = [];
       glass = [];
       reach = new Float32Array(0);
+      arcsTo = new Float64Array(1);
       skinLines = null;
       skinSteps = [];
       lastModel = null;

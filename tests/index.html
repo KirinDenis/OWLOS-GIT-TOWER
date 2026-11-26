@@ -167,6 +167,9 @@ await test('history.txt for a frame: hashes, tags as versions, a floor a year wi
   const plain = parseHistoryText(`C\t${year}\t-\tAnn\tone\nA\ta\nC\t${year * 3}\t-\tBo\ttwo\nA\tb\n`);
   eq(plain.commits.map((c) => c.sha), ['', '']);
   eq(plain.versions.map((v) => v.kind), ['year', 'year']);
+  // a date that jumps back (written long before it was merged) makes no floor of its own
+  const back = parseHistoryText(`C\t${year}\t-\tAnn\tone\nA\ta\nC\t${year * 3}\t-\tBo\ttwo\nA\tb\nC\t${year * 2}\t-\tCy\told\nA\tc\nC\t${year * 3 + 9}\t-\tBo\tthree\nA\td\n`);
+  eq(back.versions.map((v) => v.name), ['1971', '1972']);       // three years of 365 days end on 31 Dec 1972
 });
 
 await test('pace: quiet years are a breath, the film 12 to 75 s', () => {
@@ -271,6 +274,66 @@ await test('the hour used up: it says when it goes on, waits, and goes on', asyn
   yes(waited, 'it never said it waits');
   yes(waits.length >= 1, 'no wait timer');
   yes(states.some((s) => s.waiting && s.budget.remaining === 0), 'remaining 0 not told');
+});
+
+await test('a big repository without a token: the list stops while the first picture still fits in the hour', async () => {
+  // 6000 commits, sixty pages: read whole, they were the hour, and the tower stood bare
+  const N = 6000;
+  const sha = (i) => i.toString(16).padStart(40, '0');
+  const budget = { limit: 60, remaining: 60, reset: Date.now() + 3600e3, asked: 0, kept: 0 };
+  const asked = [];
+  const spend = (what) => {
+    asked.push(what);
+    budget.asked++;
+    budget.remaining--;
+  };
+  const source = {
+    forge: 'github', owner: 'a', name: 'b', budget, held: false, hold() {}, whenGo: () => Promise.resolve(),
+    async repo() {
+      spend('repo');
+      return { branch: 'main' };
+    },
+    async commitsPage(from) {
+      spend('list');
+      const start = from === 'main' ? N - 1 : parseInt(from, 16);
+      const list = [];
+      for (let i = start; i > start - 100 && i >= 0; i--) {
+        list.push({ sha: sha(i), t: 1e9 + i * 3600, who: 'Ann', subject: `c${i}`, parents: i ? [sha(i - 1)] : [], tree: sha(i) });
+      }
+      return { list, pages: { next: start - 100 >= 0 ? 'more' : '', last: 60 } };
+    },
+    async tree() {
+      spend('tree');
+      return { files: [{ path: 'a.c', size: 10 }], truncated: false };
+    },
+    async tags() {
+      spend('tags');
+      return [];
+    },
+    async commit() {
+      spend('commit');
+      return { files: [{ status: 'M', path: 'a.c', add: 1, del: 0 }] };
+    },
+    async compare() {
+      spend('compare');
+      return { files: [{ status: 'M', path: 'a.c', add: 1, del: 0 }], total: 100, capped: false };
+    },
+  };
+  let partOne = null;
+  const run = startLoading(source, { onChange: (m, st) => {
+    if (st.phase === 'detail' && !partOne) {
+      partOne = { commits: m.commits.length, partial: m.partial, remaining: budget.remaining, compares: asked.filter((x) => x === 'compare').length };
+    }
+  } });
+  for (let k = 0; k < 100 && !partOne; k++) {
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+  run.stop();
+  yes(partOne, 'the first picture never came within the hour');
+  yes(partOne.partial, 'not told it is only the newest part');
+  yes(partOne.commits < N && partOne.commits >= 100, `${partOne.commits} commits read`);
+  yes(partOne.compares > 0, 'no comparison asked');
+  yes(partOne.remaining >= 0, `remaining ${partOne.remaining}`);
 });
 
 await test('a reload within ten minutes asks GitHub for nothing', async () => {
