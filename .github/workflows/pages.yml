@@ -29,7 +29,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: The page
@@ -51,14 +51,14 @@ jobs:
               rm -rf "public/showcase/$key"
             fi
           done
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       # the page's files under a name of this attempt: a run's artifacts stay with it, so a re-run that uploads
       # "github-pages" again finds two and fails ("Multiple artifacts named github-pages")
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: public
           name: github-pages-${{ github.run_attempt }}
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
