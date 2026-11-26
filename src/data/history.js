@@ -5,15 +5,21 @@
  *   tree: the newest commit's files { path, size }, so the floor is laid out once, from the first requests
  * and history.txt written back from it, the same format as the radar's history.sh, so the radar's views read it too */
 
-/* history.txt: C time version author subject, then A, M, D, R and N lines, tabs between; lines starting # are notes */
+/* history.txt: C time version author subject, then H (its hash), T (a tag on it), A, M, D, R and N lines, tabs
+ * between; a line of another letter is passed over */
 export function parseHistoryText(text) {
   const commits = [];
+  const tags = [];
   let c = null;
   for (const line of String(text).split(/\r?\n/)) {
     const f = line.split('\t');
     if (f[0] === 'C' && f.length >= 4) {
       c = { sha: '', t: Number(f[1]), ver: f[2], who: f[3], subject: f.slice(4).join(' ').trim(), ops: [], lines: new Map(), detail: 'full' };
       commits.push(c);
+    } else if (c && f[0] === 'H' && /^[0-9a-f]{7,64}$/i.test(f[1] || '')) {
+      c.sha = f[1];
+    } else if (c && f[0] === 'T' && f[1]) {
+      tags.push({ name: f[1].trim(), c });
     } else if (c && /^[AMDR]$/.test(f[0]) && f[1]) {
       c.ops.push(f[0] === 'R' ? ['R', f[1], f[2] || ''] : [f[0], f[1]]);
     } else if (c && f[0] === 'N' && f.length >= 4) {
@@ -37,6 +43,22 @@ export function parseHistoryText(text) {
     }
   });
   versions.sort((a, b) => a.ci - b.ci);
+  // no CHANGES.md versions: the tags, as the API reads them, else a floor a year (or a month); a commit with no hash of
+  // its own gets one of its place, so the tags still find it
+  if (!versions.length && list.length) {
+    list.forEach((k, i) => {
+      if (!k.sha) {
+        k.sha = `@${i}`;
+      }
+    });
+    const fromTags = versionsFromTags(list, tags.map((t) => ({ name: t.name, sha: t.c.sha })));
+    list.forEach((k) => {
+      if (k.sha.startsWith('@')) {
+        k.sha = '';
+      }
+    });
+    return { commits: list, versions: fromTags, tree: null, kind: 'file' };
+  }
   return { commits: list, versions, tree: null, kind: 'file' };
 }
 

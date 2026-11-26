@@ -190,6 +190,63 @@ a token or wait; here is your model, here the views, here the button to make a v
 *Lesson: a tool whose point is a picture gives the picture the screen and lays the few controls a newcomer needs
 over it, each where it is used; everything else waits behind one button.*
 
+### The people, the look, and the settings as a file (2026-11-26)
+
+With the fine settings out of the way, new ones cost the newcomer nothing, so they went in freely.
+
+- **Names in the air.** While it plays, the name of whoever wrote the commit that just came stands beside the spine
+  at that commit's height, in the person's colour, and fades 3.2 s after their last commit. The same person again
+  moves their name up instead of adding one, so a run of one person's work is one name rising with the tower. Five
+  at most; names pushed apart by 18 px so two never sit on each other. `marks()` gives them to the video, which
+  draws them on a dark plate in the same place [seen in a 16:9 frame].
+- **A person's colour** by their place among the people, the most commits first: OKLCH lightness 0.8, chroma 0.13,
+  the hue a golden angle (137.5 degrees) on from the last, so neighbours in the list are far apart. By colour alone
+  people are not told apart for every kind of eyes, so the name always goes with it.
+- **People** in the settings: each with their commits; a click lights that person's commits alone (their files'
+  stretches, their beads, their stretches of the spine), the arcs off, since a person's light runs through every
+  version. SHOW ALL AGAIN lets them go. The spine can be coloured by person instead of by files changed.
+- **The look**: glow, what glows (the bloom's threshold as a uniform), how bright the tower out of light stands, how
+  fast it turns, the background (the video's too, so the picture has no edge in it), the beam, the sparks, the names
+  of floors and parts, the caption, and each part's colour, kept by the part's name, so a look made for one
+  repository colours another's parts of the same names. Only what changes the model (width, outline, part colours)
+  builds the tower again; the rest is a uniform or a flag on the next frame.
+- **The settings as a file**: SAVE THE SETTINGS gives `owlos-git-tower-settings.json`
+  (`{ kind, version, settings }`); LOAD reads one back, BACK TO THE FIRST LOOK resets. A loaded file is checked
+  value by value against the first look's own kinds: an unknown key, a wrong kind or a colour that is not `#rrggbb`
+  is dropped, a file over 100 kB refused, so an old, hand-made or hostile file does no harm [tested: `width: "round"`
+  and an unknown key with markup in it were dropped, five good settings applied]. A file is a whole look: what it
+  does not say goes back to the first look, not to what was there.
+
+### On another site, as a frame (2026-11-26)
+
+The maintainer asked for the tower as a frame with its repository set, and a token asked for if needed. What was
+built, and why the token is not the main way:
+
+- **The token is the wrong fix in a frame.** GitHub's 60 requests an hour are each visitor's own, and a frame's
+  storage is partitioned by the site it sits on (Chrome, Firefox, Safari; Safari also clears it after a week without
+  a visit), so every visitor of a blog reads the repository from nothing. Asking a blog's visitors for a token also
+  teaches people to paste tokens into frames on strange sites. So the frame never opens the token card by itself;
+  only a chip asks.
+- **The repository's own history.txt is the right one.** `.github/history.sh` gained two lines a commit, `H <hash>`
+  and `T <tag>` (a tag on a merge goes to the last commit it brought, `git rev-list -n 1 --no-merges`); readers pass
+  over a letter they do not know, so the radar's own page reads it unchanged [checked: its parsers match letters].
+  Without CHANGES.md versions the page makes floors from the T lines, else a floor a year, as from the API.
+  `embed/tower-history.yml` runs it in the owner's repository and force-pushes the file alone to an orphan branch,
+  `tower-history` (`git switch --orphan` drops the tracked files; committed with an empty email, which git takes).
+  The frame reads `raw.githubusercontent.com/<owner>/<name>/tower-history/history.txt` in one request: no token,
+  none of the API's hour, any size, any number of visitors.
+- **`?embed=1`**: no field for another repository, OPEN FULL to the whole page in a new tab, a one-line bar; the wheel
+  is the host page's (not `preventDefault`) until the tower is clicked or ctrl is held, with a toast saying so; a
+  finger scrolls the host (`touch-action: pan-y`). `?history=` (https, or the page's own server), `?view=`, and
+  `?look=` (the changed settings as base64url JSON, not kept in the browser, so a frame shows its maker's look).
+- **SETTINGS, Embed** writes the frame's code from what is on the screen, the history.txt address guessed as a
+  placeholder.
+- **A README takes no frames** (GitHub strips iframes and scripts). The same place saves a PNG of the tower as it
+  stands (`draw()` then `toBlob` in the same task, so the buffer is still there without `preserveDrawingBuffer`
+  [measured: 19 000 lit pixels, not black]) and the Markdown of a picture that links to the tower.
+- Tested in the pane on a host page with the frame: the radar's history.txt read in one request (52 commits, 15
+  versions, hashes), the wheel not taken until a click, ctrl and the wheel taken.
+
 ## Speed and the frame loop
 
 - The frame time is clamped: `dt = max(0, min(0.05, (ms - last) / 1000 || 0.016))`. Without the `max(0, ...)` a frame

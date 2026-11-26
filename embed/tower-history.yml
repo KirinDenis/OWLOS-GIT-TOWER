@@ -1,0 +1,40 @@
+# The tower's history for an embedded OWLOS Git Tower: the whole history written by git into history.txt, kept on a
+# branch of its own (tower-history), so the frame reads it in one request and asks nothing of GitHub's API.
+#
+# In your repository:
+#   1. copy history.sh from https://github.com/kirindenis/OWLOS-GIT-TOWER/blob/main/.github/history.sh
+#      to .github/history.sh
+#   2. copy this file to .github/workflows/tower-history.yml
+#   3. run it once (Actions, tower history, Run workflow); after that it runs on every push
+# The file is then at https://raw.githubusercontent.com/<owner>/<name>/tower-history/history.txt
+# The branch holds only history.txt; each run replaces it, so it never grows.
+name: tower history
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tower-history
+  cancel-in-progress: true
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Write history.txt
+        run: bash .github/history.sh > "$RUNNER_TEMP/history.txt"
+      - name: Keep it on the tower-history branch
+        run: |
+          git switch --orphan tower-history
+          cp "$RUNNER_TEMP/history.txt" history.txt
+          git add history.txt
+          git -c user.name="tower history" -c user.email= commit --quiet -m "The tower's history"
+          git push --force origin tower-history

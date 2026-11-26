@@ -125,6 +125,17 @@ await test('history.txt: written and read back the same', () => {
   eq(again.commits.map((c) => [c.t, c.who, c.subject, c.ops]), m.commits.map((c) => [c.t, c.who, c.subject, c.ops]));
 });
 
+await test('history.txt for a frame: hashes, tags as versions, a floor a year without them, a strange line passed over', () => {
+  const sha = (k) => String(k).repeat(40);
+  const tagged = parseHistoryText(`C\t100\t-\tAnn\tone\nH\t${sha(1)}\nT\tv1.0\nA\ta\nX\tsomething new\nC\t200\t-\tBo\ttwo\nH\t${sha(2)}\nA\tb\n`);
+  eq(tagged.commits.map((c) => c.sha), [sha(1), sha(2)]);
+  eq(tagged.versions.map((v) => v.name), ['v1.0', 'unreleased']);
+  const year = 365 * 86400;
+  const plain = parseHistoryText(`C\t${year}\t-\tAnn\tone\nA\ta\nC\t${year * 3}\t-\tBo\ttwo\nA\tb\n`);
+  eq(plain.commits.map((c) => c.sha), ['', '']);
+  eq(plain.versions.map((v) => v.kind), ['year', 'year']);
+});
+
 await test('pace: quiet years are a breath, the film 12 to 75 s', () => {
   const cs = Array.from({ length: 200 }, (v, i) => ({ t: i < 100 ? i * 3600 : 400 * 86400 + i * 600 }));
   const end = pace(cs);

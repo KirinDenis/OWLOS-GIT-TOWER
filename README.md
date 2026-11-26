@@ -1,15 +1,29 @@
 # OWLOS Git Tower
 
+**The page: https://kirindenis.github.io/OWLOS-GIT-TOWER/**, for example
+[this repository's own tower](https://kirindenis.github.io/OWLOS-GIT-TOWER/) or
+[lukeed/clsx](https://kirindenis.github.io/OWLOS-GIT-TOWER/?repo=lukeed/clsx).
+
 Paste a link to a public GitHub repository and watch it grow as a tower of time: every commit, every file, every
 version, read straight from GitHub by the page in your browser. There is no server behind it.
 
 - The floor is the repository's biggest folders, each with its colour and its name.
 - Time rises. A file is a thread from the commit that brought it to the one that took it away, thicker the more of
   its lines changed.
-- A commit is a bead on the axis, with light to each file it touched.
+- A commit is a stretch of the spine, its colour by how many files it changed, with light to each file it touched.
+- A file stands out from the spine by when it came, so the tower widens as the repository grows.
 - A version (a tag) is a glass floor. A repository without tags gets a floor a year.
+- While it plays, the name of whoever wrote each commit stands beside the spine.
 
-The page's address keeps the repository (`?repo=owner/name`), so a picture is shared as a link.
+The page's address keeps the repository (`?repo=owner/name`), so a tower is shared as a link. A video of it is made
+in the browser, and the look (colours, glow, what is shown) is saved and loaded as a settings file under SETTINGS.
+
+## On another site
+
+The tower goes into another site as a frame, with its repository set: SETTINGS, Embed gives the code. With the
+repository's own history.txt, written by a small workflow, the frame reads the whole history in one request, so no
+visitor waits or is asked for a token. A README takes no frames; the same place gives a picture that links to the
+tower. How: [embed/](embed/README.md).
 
 ## How it reads a repository
 

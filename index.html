@@ -117,6 +117,22 @@
   #towerview.fill .towercaption { top: 46px; padding-left: 116px; padding-right: 370px; background: linear-gradient(to bottom, rgba(3, 8, 26, .7), rgba(3, 8, 26, 0)); }
   .nohint #towerview.fill .growhint { display: none; }
   .nocaption .towercaption { display: none; }
+  #openfull { display: none; text-decoration: none; }
+  .embed #openfull { display: inline-block; }
+  .embed .bar #go, .embed .bar #showall { display: none; }   /* in a frame: RESET among the views does the same */
+  .embed .bar { flex-wrap: nowrap; gap: 6px; padding: 6px 8px; }
+  .embed .status { order: 0; flex: 1 1 0; }
+  .embed .bar .btn, .embed .bar .ghost { padding: 4px 8px; font-size: 11px; letter-spacing: 1px; }
+  .embed .brand { font-size: 12px; }
+  .embed #towerview.fill .towercaption { top: 34px; padding-right: 14px; }
+  @media (max-width: 520px) {
+    .embed .brand span, .embed .status { display: none; }
+  }
+  .embed #towerview.fill canvas { touch-action: pan-y; }   /* a finger scrolls the page round the frame */
+  .settings .code, .settings input.wide {
+    display: block; width: 100%; margin: 6px 0 0; padding: 6px 8px; color: var(--focus); background: rgba(3, 8, 26, .7); border: 1px solid var(--line);
+    border-radius: 4px; font: 400 11px var(--mono); resize: vertical;
+  }
   .towerlabels.nolabels .towerfloor, .towerlabels.nolabels .towerpart { display: none; }
   /* a person's name in the air beside the spine, in their colour */
   .towername {
@@ -303,6 +319,7 @@
   <span class="spacer"></span>
   <button id="showall" class="ghost" type="button" hidden>SHOW ALL AGAIN</button>
   <button id="filmgo" class="btn" type="button" hidden>MAKE THE VIDEO</button>
+  <a id="openfull" class="ghost" href="./" target="_blank" rel="noopener">OPEN FULL</a>
   <button id="opensettings" class="ghost" type="button" aria-expanded="false" aria-controls="settings">SETTINGS</button>
 </header>
 
@@ -407,6 +424,26 @@
         <small>Who wrote each commit, beside the spine where it came, in their colour; in the video too.</small></label>
       <p>A name lights that person's commits alone; the same again brings everyone back.</p>
       <div id="people" class="people"></div>
+    </div>
+  </details>
+  <details id="embedpart">
+    <summary>Embed</summary>
+    <div>
+      <p>This tower on another site, as a frame. It plays when it is scrolled into view; the wheel stays the page's
+      until the tower is clicked.</p>
+      <label class="opt">The repository's history.txt (best)
+        <input id="embedhistory" class="wide" type="url" spellcheck="false">
+        <small>Written by a workflow in the repository (<a href="https://github.com/kirindenis/OWLOS-GIT-TOWER/tree/main/embed" target="_blank" rel="noopener">embed/</a>
+        in this page's repository): the whole history in one request, so no visitor waits for GitHub's hour or is asked
+        for a token. Left empty, each visitor's browser reads GitHub's API.</small></label>
+      <label class="opt"><input id="embedlook" type="checkbox" checked> With this look (the settings above, in the address)</label>
+      <textarea id="embedcode" class="code" readonly rows="5" aria-label="The frame's code"></textarea>
+      <button id="embedcopy" class="histsave" type="button">COPY THE CODE</button>
+      <p id="embedwords"></p>
+      <p class="menuhead">For a README</p>
+      <p>A README cannot hold a frame: GitHub takes frames and scripts out of it. A picture that links here can.</p>
+      <button id="shot" class="histsave" type="button">SAVE A PICTURE AND ITS MARKDOWN</button>
+      <textarea id="shotcode" class="code" readonly rows="3" hidden aria-label="The picture's Markdown"></textarea>
     </div>
   </details>
   <details>

@@ -15,6 +15,20 @@ const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const TOKEN_KEY = 'owlos-git-tower-token';
 const params = new URLSearchParams(location.search);
+/* the page in a frame on another site (?embed=1): no field for another repository, a link to the whole page, the
+ * wheel left to the page round it unless the tower was clicked or ctrl is held, and the look from the address */
+const EMBED = params.get('embed') === '1';
+if (EMBED) {
+  document.body.classList.add('embed');
+}
+/* where the page lives for others: on this machine, the published page */
+const pageBase = () => {
+  const local = /^(localhost|127.0.0.1|[::1])$/.test(location.hostname) || location.protocol === 'file:';
+  return local ? 'https://kirindenis.github.io/OWLOS-GIT-TOWER/' : `${location.origin}${location.pathname}`;
+};
+/* a look carried in the address (?look=): the settings as JSON in base64url */
+const b64url = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64url = (code) => new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0)));
 
 /* ---- the token: the person's own, kept only in this browser, sent only to api.github.com ---- */
 function readToken() {
@@ -70,42 +84,6 @@ window.addEventListener('keydown', (ev) => {
   }
 });
 
-/* how the tower is drawn, kept in this browser */
-const OPT_KEY = 'owlos-git-tower-options';
-let opts = { width: 'birth', skin: true, hint: true };
-try {
-  opts = { ...opts, ...JSON.parse(localStorage.getItem(OPT_KEY) || '{}') };
-} catch {
-  // nothing kept or not readable: the first look
-}
-function optsShown() {
-  for (const r of document.querySelectorAll('input[name="width"]')) {
-    r.checked = r.value === opts.width;
-  }
-  $('skin').checked = opts.skin;
-  $('skin').disabled = opts.width !== 'birth';
-  $('hintline').checked = opts.hint;
-  document.body.classList.toggle('nohint', !opts.hint);
-}
-function optsChanged() {
-  opts.width = document.querySelector('input[name="width"]:checked').value;
-  opts.skin = $('skin').checked;
-  opts.hint = $('hintline').checked;
-  try {
-    localStorage.setItem(OPT_KEY, JSON.stringify(opts));
-  } catch {
-    // not kept: it holds for this visit
-  }
-  optsShown();
-  if (tower) {
-    tower.options({ width: opts.width, skin: opts.skin });
-  }
-}
-for (const el of document.querySelectorAll('input[name="width"], #skin, #hintline')) {
-  el.addEventListener('change', optsChanged);
-}
-optsShown();
-
 let tower = null;
 let model = null;
 let loading = null;
@@ -114,6 +92,192 @@ let drawTimer = 0;
 let versionShown = -1;
 let partsShown = [];
 let focusNow = { v: -1, part: -1, moved: false };
+
+/* how the tower is drawn: every setting in one object, kept in this browser, saved and loaded as a file so a look can
+ * be kept or passed on. a file's values are checked one by one: what is not known or not of the right kind is left
+ * as it was, so an old or hand-made file does no harm */
+const OPT_KEY = 'owlos-git-tower-options';
+const FIRST = Object.freeze({ width: 'birth', skin: true, hint: true, caption: true, glow: 1, glowFrom: 0.38, dim: 0.36, turn: 1,
+  background: '#03081a', beam: true, sparks: true, names: true, labels: true, spine: 'heat', partColours: {} });
+const FILE_KIND = 'owlos-git-tower-settings';
+function cleanOpts(o) {
+  const out = {};
+  if (!o || typeof o !== 'object') {
+    return out;
+  }
+  for (const [k, v] of Object.entries(FIRST)) {
+    if (!(k in o)) {
+      continue;
+    }
+    if (typeof v === 'boolean' && typeof o[k] === 'boolean') {
+      out[k] = o[k];
+    } else if (typeof v === 'number' && typeof o[k] === 'number' && Number.isFinite(o[k])) {
+      out[k] = o[k];
+    } else if (k === 'width' && (o[k] === 'birth' || o[k] === 'even')) {
+      out[k] = o[k];
+    } else if (k === 'spine' && (o[k] === 'heat' || o[k] === 'who')) {
+      out[k] = o[k];
+    } else if (k === 'background' && typeof o[k] === 'string' && /^#[0-9a-f]{6}$/i.test(o[k])) {
+      out[k] = o[k];
+    } else if (k === 'partColours' && o[k] && typeof o[k] === 'object') {
+      out[k] = Object.fromEntries(Object.entries(o[k]).filter(([n, c]) => typeof n === 'string' && n.length < 200 &&
+        typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).slice(0, 64));
+    }
+  }
+  return out;
+}
+let opts = { ...FIRST, partColours: {} };
+const lookInAddress = params.get('look');
+try {
+  if (lookInAddress) {
+    opts = { ...opts, ...cleanOpts(JSON.parse(unb64url(lookInAddress))) };
+  } else {
+    opts = { ...opts, ...cleanOpts(JSON.parse(localStorage.getItem(OPT_KEY) || '{}')) };
+  }
+} catch {
+  // nothing kept or not readable: the first look
+}
+const towerOpts = () => {
+  const { hint, caption, ...rest } = opts;
+  return { ...rest, calmWheel: EMBED };
+};
+function optsShown() {
+  for (const r of document.querySelectorAll('input[name="width"]')) {
+    r.checked = r.value === opts.width;
+  }
+  for (const r of document.querySelectorAll('input[name="spine"]')) {
+    r.checked = r.value === opts.spine;
+  }
+  $('skin').checked = opts.skin;
+  $('skin').disabled = opts.width !== 'birth';
+  $('hintline').checked = opts.hint;
+  for (const el of document.querySelectorAll('[data-opt]')) {
+    const v = opts[el.dataset.opt];
+    if (el.type === 'checkbox') {
+      el.checked = Boolean(v);
+    } else {
+      el.value = String(v);
+    }
+    const out = el.parentElement.querySelector('output');
+    if (out) {
+      out.textContent = Number(v).toFixed(2).replace(/\.?0+$/, '') || '0';
+    }
+  }
+  document.body.classList.toggle('nohint', !opts.hint);
+  document.body.classList.toggle('nocaption', !opts.caption);
+  partColours();
+}
+function optsKept() {
+  if (lookInAddress) {
+    return;                                            // a look from the address is that page's, not this browser's
+  }
+  try {
+    localStorage.setItem(OPT_KEY, JSON.stringify(opts));
+  } catch {
+    // not kept: it holds for this visit
+  }
+}
+function optsApply() {
+  optsKept();
+  optsShown();
+  if (tower) {
+    tower.options(towerOpts());
+  }
+}
+function optsChanged() {
+  opts.width = document.querySelector('input[name="width"]:checked').value;
+  opts.spine = document.querySelector('input[name="spine"]:checked')?.value || opts.spine;
+  opts.skin = $('skin').checked;
+  opts.hint = $('hintline').checked;
+  for (const el of document.querySelectorAll('[data-opt]')) {
+    const k = el.dataset.opt;
+    opts[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
+  }
+  optsApply();
+}
+for (const el of document.querySelectorAll('input[name="width"], input[name="spine"], #skin, #hintline, [data-opt]')) {
+  el.addEventListener(el.type === 'range' || el.type === 'color' ? 'input' : 'change', optsChanged);
+}
+/* the parts' colours: one a part of the repository shown, kept by its name, so a look made for one repository
+ * colours another's parts of the same names */
+function partColours() {
+  const box = $('partcolours');
+  const here = partsShown.filter((p) => p.here);
+  if (!here.length) {
+    box.innerHTML = '<span>Show a repository first.</span>';
+    return;
+  }
+  box.innerHTML = here.map((p) => `<span>${esc(p.name)}</span><input type="color" value="${esc(opts.partColours[p.name] || p.own || p.colour)}" data-part-name="${esc(p.name)}" aria-label="${esc(p.name)}'s colour">`).join('');
+}
+$('partcolours').addEventListener('change', (ev) => {
+  const el = ev.target.closest('input[data-part-name]');
+  if (el) {
+    opts.partColours = { ...opts.partColours, [el.dataset.partName]: el.value };
+    optsApply();
+  }
+});
+$('partdefault').addEventListener('click', () => {
+  opts.partColours = {};
+  optsApply();
+});
+/* the settings as a file */
+$('optsave').addEventListener('click', () => {
+  const blob = new Blob([`${JSON.stringify({ kind: FILE_KIND, version: 1, settings: opts }, null, 2)}\n`], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'owlos-git-tower-settings.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $('optwords').textContent = 'Saved as owlos-git-tower-settings.json.';
+});
+$('optload').addEventListener('click', () => {
+  $('optfile').click();
+});
+$('optfile').addEventListener('change', async () => {
+  const file = $('optfile').files[0];
+  $('optfile').value = '';
+  if (!file) {
+    return;
+  }
+  try {
+    if (file.size > 100000) {
+      throw new Error('too big for a settings file');
+    }
+    const got = JSON.parse(await file.text());
+    const read = cleanOpts(got && got.kind === FILE_KIND ? got.settings : got);
+    if (!Object.keys(read).length) {
+      throw new Error('no settings of this page in it');
+    }
+    opts = { ...FIRST, partColours: {}, ...read };
+    optsApply();
+    $('optwords').textContent = `Loaded from ${file.name}: ${Object.keys(read).length} settings.`;
+  } catch (e) {
+    $('optwords').textContent = `Not loaded: ${e.message}.`;
+  }
+});
+$('optreset').addEventListener('click', () => {
+  opts = { ...FIRST, partColours: {} };
+  optsApply();
+  $('optwords').textContent = 'Back to the first look.';
+});
+
+/* the people: a button each, a click lights their commits alone */
+let peopleShown = [];
+function menuPeople() {
+  const who = tower ? tower.who : '';
+  $('people').innerHTML = peopleShown.length ? peopleShown.map((p) => `<button type="button" data-who="${esc(p.who)}" aria-pressed="${p.who === who}">` +
+    `<i style="background:${p.colour}"></i><span>${esc(p.who)}</span><small>${p.n} ${p.n === 1 ? 'commit' : 'commits'}</small></button>`).join('')
+    : '<span>Show a repository first.</span>';
+}
+$('people').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-who]');
+  if (b && tower) {
+    tower.setWho(tower.who === b.dataset.who ? '' : b.dataset.who);
+    menuPeople();
+  }
+});
+optsShown();
+menuPeople();
 
 /* the commit held on the tower (or the one of the moment beside the spine and in the slice), at the top of the menu:
  * its words, who and when, a link to it on GitHub, and its files, each a link to the file as that commit left it */
@@ -133,24 +297,26 @@ function showCommit(c) {
   }
   const date = new Date(c.t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const web = model.web || `https://github.com/${model.title}`;
+  const linked = /^[0-9a-f]{7,64}$/i.test(c.sha || '');       // a history.txt from before H lines has no hashes
   const n = c.files.length;
   const what = c.detail === 'full' ? `${n} ${n === 1 ? 'file' : 'files'}` : c.coarse ? `${n} files, with the commits around it` : 'its files still coming';
   const op = { A: 'new', D: 'out', M: '', R: 'moved' };
   const rows = c.files.slice(0, FILES_SHOWN).map((f) => {
     const name = esc(f.path);
-    const path = f.op === 'D' ? `<span class="path" title="${name}">${name}</span>`
+    const path = f.op === 'D' || !linked ? `<span class="path" title="${name}">${name}</span>`
       : `<a href="${esc(web)}/blob/${esc(c.sha)}/${f.path.split('/').map(encodeURIComponent).join('/')}" rel="noopener" target="_blank" title="${name}">${name}</a>`;
     const lines = f.add || f.del ? `+${f.add} &minus;${f.del}` : '';
     return `<li><i style="background:${f.colour}"></i>${path}<small>${[op[f.op] || '', lines].filter(Boolean).join(' ')}</small></li>`;
   }).join('');
-  box.innerHTML = `<p class="menuhead"><span class="heat" style="background:${c.heat}"></span>Commit ${esc(c.sha.slice(0, 7))} &middot; ${esc(what)}</p>` +
+  box.innerHTML = `<p class="menuhead"><span class="heat" style="background:${c.heat}"></span>Commit ${linked ? esc(c.sha.slice(0, 7)) : ''} &middot; ${esc(what)}</p>` +
     `<div class="when">${esc(date)} &middot; ${esc(c.who)}</div><div class="words">${esc(c.subject)}</div>` +
-    `<a class="go" href="${esc(web)}/commit/${esc(c.sha)}" rel="noopener" target="_blank">OPEN THIS COMMIT ON GITHUB</a>` +
+    (linked ? `<a class="go" href="${esc(web)}/commit/${esc(c.sha)}" rel="noopener" target="_blank">OPEN THIS COMMIT ON GITHUB</a>` : '') +
     (rows ? `<ul>${rows}</ul>` : '') + (n > FILES_SHOWN ? `<div class="more">and ${n - FILES_SHOWN} more on GitHub</div>` : '');
   box.hidden = false;
 }
 
 const VIEW_KEY = 'owlos-git-tower-view';
+let wheelToast = 0;
 function makeTower() {
   if (tower) {
     return tower;
@@ -165,15 +331,29 @@ function makeTower() {
       focusNow = f;
       menuVersions();
       menuParts();
+      menuPeople();
     },
     onParts: (parts) => {
       partsShown = parts;
       menuParts();
+      partColours();
+    },
+    onPeople: (list) => {
+      peopleShown = list;
+      menuPeople();
     },
     onCommit: (c) => {
       showCommit(c);
     },
+    onWheelLeft: () => {
+      toast('Ctrl and the wheel to come closer, or click the tower first.');
+      clearTimeout(wheelToast);
+      wheelToast = setTimeout(() => toast(null), 2200);
+    },
     onView: (mode) => {
+      if (EMBED) {
+        return;
+      }
       try {
         localStorage.setItem(VIEW_KEY, mode);
       } catch {
@@ -186,14 +366,17 @@ function makeTower() {
     $('towerview').innerHTML = '<p class="nogl">This browser has no WebGL, so the tower cannot be drawn here. The history can still be saved as history.txt.</p>';
     return null;
   }
-  tower.options({ width: opts.width, skin: opts.skin });
+  tower.options(towerOpts());
   let kept = null;
   try {
     kept = localStorage.getItem(VIEW_KEY);
   } catch {
     kept = null;
   }
-  if (kept && kept !== 'side') {                       // the way of looking someone chose last time
+  const asked = params.get('view');
+  if (asked && /^(side|along|slice|follow)$/.test(asked)) {   // the view the frame's maker chose
+    tower.view(asked);
+  } else if (kept && kept !== 'side' && !EMBED) {      // the way of looking someone chose last time
     tower.view(kept);
   }
   new IntersectionObserver((seen) => {
@@ -243,7 +426,7 @@ function menuVersions() {
   }
   const lit = focusNow.v >= 0 ? focusNow.v : versionShown;
   box.innerHTML = model.versions.map((v, i) => `<button type="button" data-vi="${i}" aria-pressed="${i === lit}">${esc(v.name)}</button>`).join('');
-  $('showall').hidden = !(focusNow.v >= 0 || focusNow.part >= 0 || focusNow.moved);
+  $('showall').hidden = !(focusNow.v >= 0 || focusNow.part >= 0 || focusNow.who || focusNow.moved);
 }
 $('versions').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-vi]');
@@ -261,7 +444,7 @@ function menuParts() {
   box.innerHTML = partsShown.length ? `<span>PARTS</span><button type="button" data-part="-1" aria-pressed="${focusNow.part < 0}">ALL</button>` +
     partsShown.map((p, i) => (p.here ? `<button type="button" data-part="${i}" aria-pressed="${focusNow.part === i}" title="${esc(p.where)}">` +
       `<i style="background:${p.colour}"></i>${esc(p.name)}</button>` : '')).join('') : '';
-  $('showall').hidden = !(focusNow.v >= 0 || focusNow.part >= 0 || focusNow.moved);
+  $('showall').hidden = !(focusNow.v >= 0 || focusNow.part >= 0 || focusNow.who || focusNow.moved);
 }
 $('parts').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-part]');
@@ -314,7 +497,7 @@ function tellState(st) {
   // more requests needed than GitHub gives without a key: a token, or wait. asked once a repository, by itself only
   // when the hour is used up; while it still reads, a chip on the bar asks it
   const tight = !st.finished && !st.error && b.limit && b.limit <= 60;
-  if (st.waiting && !askDone.has(askKey)) {
+  if (st.waiting && !askDone.has(askKey) && !EMBED) {
     askDone.add(askKey);
     askOpen(true);
   }
@@ -406,8 +589,11 @@ async function open(input, { push = true } = {}) {
     versionShown = -1;
     focusNow = { v: -1, part: -1, moved: false };
     partsShown = [];
+    peopleShown = [];
     menuVersions();
     menuParts();
+    menuPeople();
+    partColours();
     $('filmgo').hidden = true;
     $('closed').hidden = true;
     $('save').hidden = true;
@@ -434,11 +620,47 @@ async function open(input, { push = true } = {}) {
   if (push) {
     const url = new URL(location.href);
     url.searchParams.set('repo', `${repo.owner}/${repo.name}`);
+    url.searchParams.delete('history');                // another repository typed in: the file was the last one's
+    params.delete('history');
     history.pushState(null, '', url);
   }
   $('repo').value = `${repo.owner}/${repo.name}`;
   document.title = `${repo.owner}/${repo.name} · OWLOS Git Tower`;
   $('about').innerHTML = `<a href="https://github.com/${esc(repo.owner)}/${esc(repo.name)}" rel="noopener">${esc(repo.owner)}/${esc(repo.name)}</a>`;
+  {
+    const q = new URLSearchParams({ repo: `${repo.owner}/${repo.name}` });
+    if (params.get('history')) {
+      try {
+        q.set('history', new URL(params.get('history'), location.href).href);   // the whole page is elsewhere
+      } catch {
+        // not an address: the whole page reads GitHub
+      }
+    }
+    $('openfull').href = `${pageBase()}?${q.toString().replace('%2F', '/')}`;
+  }
+  if (params.get('history')) {
+    const m = await historyFrom(params.get('history'));
+    if (m) {
+      m.title = `${repo.owner}/${repo.name}`;
+      m.web = `https://github.com/${repo.owner}/${repo.name}`;
+      m.info = { description: '', closed: false };
+      model = m;
+      loading = null;
+      const words = `<b>${m.commits.length}</b> commits &middot; from the repository's own history.txt`;
+      $('status').innerHTML = words;
+      $('state').innerHTML = `<p>${words}, read in one request: nothing asked of GitHub's API.</p>`;
+      $('save').hidden = false;
+      $('askchip').hidden = true;
+      show(true);
+      window.towerDebug = { loading: null, get model() {
+        return model;
+      }, get tower() {
+        return tower;
+      }, key: repoKey(repo) };
+      return;
+    }
+    $('status').innerHTML = '<span class="bad">The history.txt given could not be read</span> &middot; reading GitHub instead';
+  }
   let fetchFn = null;
   let cache;
   if (params.get('fixture') === 'cache') {
@@ -483,6 +705,33 @@ async function open(input, { push = true } = {}) {
   }, get tower() {
     return tower;
   }, key: repoKey(repo) };
+}
+
+/* a history.txt from an address: https only (or this page's own server), a few MB at most, two commits or more */
+async function historyFrom(address) {
+  let url;
+  try {
+    url = new URL(address, location.href);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.origin !== location.origin) {
+    return null;
+  }
+  try {
+    const res = await fetch(url, { cache: 'no-cache' });
+    if (!res.ok) {
+      return null;
+    }
+    const text = await res.text();
+    if (text.length > 64e6) {
+      return null;
+    }
+    const m = parseHistoryText(text);
+    return m.commits.length >= 2 ? m : null;
+  } catch {
+    return null;                                       // not reachable, or the server does not let other pages read it
+  }
 }
 
 async function openFile(url) {
@@ -602,6 +851,71 @@ $('dump').addEventListener('click', async () => {
   const rows = (await cache.all('')).filter(([k]) => k.includes(path) || k.toLowerCase().endsWith(`${dumpRepo.owner}/${dumpRepo.name}`.toLowerCase()));
   const res = await fetch(`/fixtures/${dumpRepo.owner}/${dumpRepo.name}/cache.json`, { method: 'POST', body: JSON.stringify(rows) });
   $('dump').textContent = res.ok ? `SENT: ${rows.length} ANSWERS` : `NOT SENT: ${res.status}`;
+});
+
+/* ---- the tower on another site: the frame's code; and for a README, which takes no frames, a picture that links ---- */
+function embedCode() {
+  if (!model || !model.title.includes('/')) {
+    $('embedcode').value = 'Show a repository first.';
+    return;
+  }
+  const q = new URLSearchParams({ repo: model.title, embed: '1' });
+  const file = $('embedhistory').value.trim();
+  if (file) {
+    q.set('history', file);
+  }
+  if (tower && tower.mode && tower.mode !== 'side') {
+    q.set('view', tower.mode);
+  }
+  if ($('embedlook').checked) {
+    const changed = Object.fromEntries(Object.entries(opts).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(FIRST[k])));
+    if (Object.keys(changed).length) {
+      q.set('look', b64url(JSON.stringify(changed)));
+    }
+  }
+  const src = `${pageBase()}?${q.toString().replace('%2F', '/')}`;
+  $('embedcode').value = `<iframe src="${src}" title="${model.title} as a tower of time" width="100%" height="560" style="border: 0; border-radius: 8px" allow="fullscreen" loading="lazy"></iframe>`;
+}
+for (const id of ['embedhistory', 'embedlook']) {
+  $(id).addEventListener('input', embedCode);
+  $(id).addEventListener('change', embedCode);
+}
+$('settings').addEventListener('toggle', (ev) => {
+  if (ev.target.id === 'embedpart' && ev.target.open) {
+    if (model && !$('embedhistory').value) {
+      $('embedhistory').placeholder = `https://raw.githubusercontent.com/${model.title}/tower-history/history.txt`;
+    }
+    embedCode();
+  }
+}, true);
+$('embedcopy').addEventListener('click', async () => {
+  embedCode();
+  try {
+    await navigator.clipboard.writeText($('embedcode').value);
+    $('embedwords').textContent = 'Copied.';
+  } catch {
+    $('embedcode').select();
+    $('embedwords').textContent = 'Selected: copy it with ctrl and C.';
+  }
+});
+$('shot').addEventListener('click', () => {
+  if (!tower || !model) {
+    return;
+  }
+  tower.draw();                                        // the picture read in the same moment it is drawn
+  tower.canvas.toBlob((blob) => {
+    if (!blob) {
+      return;
+    }
+    const name = `${model.title.replace(/[^A-Za-z0-9._-]+/g, '-')}-tower.png`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    $('shotcode').value = `[![${model.title} as a tower of time](${name})](${pageBase()}?repo=${model.title})`;
+    $('shotcode').hidden = false;
+  }, 'image/png');
 });
 
 /* ---- the token form ---- */

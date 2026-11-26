@@ -349,7 +349,7 @@ export function createTower(box, hooks = {}) {
   let lastModel = null;
   /* how it looks, changed by options(): the page's SETTINGS, kept and shared as a file */
   const look = { glow: 1, glowFrom: 0.38, dim: DIM, background: BG, turn: 1, beam: true, sparks: true, names: true, labels: true,
-    spine: 'heat', partColours: {} };
+    spine: 'heat', partColours: {}, calmWheel: false };
   let people = [];                                     // [{ who, n, colour }], the most commits first
   let colourOf = new Map();                            // a person's name: their colour
   const shown2 = [];                                   // the names in the air: { who, ci, at, el }
@@ -771,7 +771,7 @@ export function createTower(box, hooks = {}) {
     const k = playing || !wasEnd ? clamp(wasDone + 1, 0, n) : n;
     seek(k, true);
     if (hooks.onParts) {
-      hooks.onParts(parts.map((pt, i) => ({ name: pt.name, where: pt.where, colour: pt.colour, here: count[i] > 0 })));
+      hooks.onParts(parts.map((pt, i) => ({ name: pt.name, where: pt.where, colour: pt.colour, own: p.parts[i].colour, here: count[i] > 0 })));
     }
     wake();
   }
@@ -1467,6 +1467,12 @@ export function createTower(box, hooks = {}) {
   canvas.addEventListener('pointerup', lifted);
   canvas.addEventListener('pointercancel', lifted);
   canvas.addEventListener('wheel', (ev) => {
+    if (look.calmWheel && !ev.ctrlKey && !engaged) {   // in a frame the page round it scrolls, until the tower is clicked
+      if (hooks.onWheelLeft) {
+        hooks.onWheelLeft();
+      }
+      return;
+    }
     ev.preventDefault();                               // the tower is the page: the wheel over it comes closer
     if ((mode === 'along' || mode === 'slice') && !ev.ctrlKey) {
       wheelSum += ev.deltaY;                           // a notch of a wheel is one commit; a touchpad's small steps add up
@@ -1483,6 +1489,13 @@ export function createTower(box, hooks = {}) {
     wake();
   }, { passive: false });
   let wheelSum = 0;
+  let engaged = false;                                 // the tower clicked: in a frame the wheel is its own until the pointer leaves
+  canvas.addEventListener('pointerdown', () => {
+    engaged = true;
+  });
+  box.addEventListener('pointerleave', () => {
+    engaged = false;
+  });
   canvas.addEventListener('dblclick', showAll);
   /* the views' keys, 1 to 5, and the arrows a commit, while the pointer is over the tower or it has the focus */
   let over = false;
@@ -1601,7 +1614,7 @@ export function createTower(box, hooks = {}) {
       num('glowFrom', 0.05, 0.9);
       num('dim', 0.05, 1);
       num('turn', 0, 4);
-      for (const k of ['beam', 'sparks', 'names', 'labels']) {
+      for (const k of ['beam', 'sparks', 'names', 'labels', 'calmWheel']) {
         if (typeof o[k] === 'boolean') {
           look[k] = o[k];
         }
