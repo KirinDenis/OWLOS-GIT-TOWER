@@ -493,7 +493,9 @@ export function createTower(box, hooks = {}) {
     // the edge, so the tower widens as the repository grows and its outline is the count of files over time. the
     // files spread over the floor's area evenly (the square root), and reach[i] is how far out the files come by
     // commit i. spread evenly instead, the files are where their names put them and the tower is a cylinder
-    const born = [...files.values()].sort((a, b) => a.lives[0].from - b.lives[0].from || a.path.localeCompare(b.path));
+    // a file first seen taken out (its adding not read yet, while the history comes in) has no life: its first touch
+    const bornAt = (fl) => (fl.lives.length ? fl.lives[0].from : fl.touches.length ? fl.touches[0].ci : 0);
+    const born = [...files.values()].sort((a, b) => bornAt(a) - bornAt(b) || a.path.localeCompare(b.path));
     const outAt = (k) => R0 + (R - R0) * (0.06 + 0.94 * Math.sqrt(k / Math.max(1, born.length)));
     const rOf = new Map();
     born.forEach((fl, k) => {
@@ -503,7 +505,7 @@ export function createTower(box, hooks = {}) {
     {
       let k = 0;
       for (let i = 0; i < n; i++) {
-        while (k < born.length && born[k].lives[0].from <= i) {
+        while (k < born.length && bornAt(born[k]) <= i) {
           k++;
         }
         reach[i] = width === 'birth' ? Math.min(R, outAt(k) + 3) : R;

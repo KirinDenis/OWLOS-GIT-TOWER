@@ -160,6 +160,9 @@ at 0.3, wide by 0.16]. What follows from it:
   of now, which follows it on a spring as the tower plays.
 - A faint skin, 24 lines up the tower at `reach`, drawn in time order so `setDrawRange` shows only what has grown.
 - A repository whose files almost all came in its first commits (lukeed/clsx) stays a cylinder, which is true.
+- While the history comes in from the API (coarse versions, commits still coming), a file can be first seen taken
+  out, its adding not read yet: it has no life, and `lives[0].from` broke the whole tower on e2002/yoradio [the
+  maintainer's console]. Its birth is then its first touch; a test builds a tower from such a history.
 - "Spread evenly" in the settings puts the files where their names put them, the old dense cylinder; the choice is
   kept in the browser and the tower is built again from the model it has (`tower.options({ width, skin })`).
 

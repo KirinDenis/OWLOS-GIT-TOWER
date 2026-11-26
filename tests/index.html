@@ -21,7 +21,7 @@ import { startLoading, coarseGroups, evenOrder } from '../src/data/load.js';
 import { parseHistoryText, toHistoryText, drawn, versionsFromTags } from '../src/data/history.js';
 import { checkPalette, seen, VISION } from '../src/colour.js';
 import { COLOURS, REST, GONE, partsOf, heat, HEAT_MAX, WAITING } from '../src/parts.js';
-import { pace } from '../src/tower.js';
+import { pace, createTower } from '../src/tower.js';
 import { newerThan, addOnTop } from '../src/data/topup.js';
 import { loadFixtures, fixtureFetch, scrub } from './fixture-fetch.js';
 
@@ -137,6 +137,25 @@ await test('to the top: only the commits the file has not got, merges left out, 
   eq(m.versions.map((v) => [v.name, v.ci]), [['1970', 2], ['1971', 3]]);
   const old = { commits: [{ sha: '', t: 100 }, { sha: '', t: 200 }], versions: [] };
   eq(newerThan(page, old).map((c) => c.sha), ['d', 'e']);
+});
+
+await test('the tower stands while the history comes in: a file first seen taken out, its adding not read yet', () => {
+  const m = parseHistoryText('C\t100\t-\tAnn\tgone first\nD\told.c\nM\tkept.c\nC\t200\t-\tBo\tadd\nA\tnew.c\nC\t300\t-\tBo\tmore\nM\tnew.c\nA\tsrc/x.c\n');
+  const box = document.createElement('div');
+  box.style.cssText = 'position: absolute; left: -9999px; width: 400px';
+  document.body.appendChild(box);
+  const tower = createTower(box);
+  if (!tower) {
+    return;                                            // no WebGL here: nothing to draw
+  }
+  tower.setModel({ title: 'a/b', commits: drawn(m), versions: m.versions, tree: null });
+  tower.manual(true);
+  for (let i = 0; i < 200; i++) {
+    tower.step(0.05);
+  }
+  tower.draw();
+  eq(tower.state().done, 2);
+  box.remove();
 });
 
 await test('history.txt for a frame: hashes, tags as versions, a floor a year without them, a strange line passed over', () => {
