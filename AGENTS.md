@@ -13,7 +13,8 @@ For an agent working here beside the maintainer.
   (`/tests/`) replay `fixtures/`; record a repository once with `tools/record.html?repo=owner/name`.
 - A hidden browser pane runs requestAnimationFrame about twice a second: step the tower's time by hand
   (`tower.manual(true)`, `tower.step(dt)`, `tower.draw()`).
-- What is learned goes into the ESP32-SKILLS collection's `project-showcase` the same day; `skills/` here is a copy.
+- What is learned goes into `skills/` here the same day. The ESP32-SKILLS collection is for boards and their sites:
+  of the tower it holds only how to put it on a board project's site (`project-showcase/references/git-tower-embed.md`).
 
 The layout:
 

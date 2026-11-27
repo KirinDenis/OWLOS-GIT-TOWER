@@ -95,3 +95,5 @@ Every video, public or private, carries the page's mark and its address at the e
   is used here.
 - The tower comes from the history window of [OWLOS Flight Radar](https://github.com/kirindenis/OWLOS-FLIGHT-RADAR).
 - Drawn with [three.js](https://threejs.org/) r170, MIT (`vendor/three-LICENSE.txt`).
+- The sounds of a new floor, a file taken out and the grown tower are from Kenney's Impact Sounds, CC0
+  (`sounds/License.txt`); the pad, the sparks of the commits and the echo are made in the page.

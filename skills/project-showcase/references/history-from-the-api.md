@@ -70,6 +70,18 @@ radar's palette with its red: 0.031 for tritan eyes (pink and red). A searched o
 deutan, 0.094 tritan). The names are still said in
 words wherever a colour shows.
 
+That searched palette passed but lost the first tower's look: three of its six colours were blues (cyan, aqua, blue
+violet) and the rose was dull, so a big tower read as one blue [the maintainer: "a good blue, but no variety"]. The
+first tower's neon set (#4fc8ff, #7dffa8, #ffd25c, #ff5fa8, #ff8a5c, #b48cff) fails: 0.061 deutan (pink and the
+grey), 0.060 tritan (pink and orange). A search near its hues, each over lightness, chroma and up to 30 degrees of
+hue, the grey and red kept, scored by chroma and by lightness up to 0.76: cyan 0.77/0.14/232, mint 0.88/0.2/162,
+gold 0.9/0.16/88, magenta 0.68/0.16/335, orange 0.81/0.16/62, violet 0.66/0.2/298, at 0.081 protan, 0.090 deutan,
+0.102 tritan. Search for distance and colour together: a search for distance alone ends in safe, alike colours.
+
+Then the maintainer: the default is for most eyes, so the first tower's neon set is back as the default and the
+checked one is a choice in SETTINGS ("Colours told apart by every eye"), off at first. A friend with colour blindness
+turns it on; nobody else loses the neon.
+
 ## The token, one click away
 
 Where to make a token is hard to find on GitHub (avatar, Settings, Developer settings at the very bottom, Personal

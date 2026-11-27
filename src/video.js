@@ -7,7 +7,11 @@
  *
  * the film: its first frame is the finished tower (the networks take the first frame as the picture of the video),
  * then the tower is taken back to its first commit and grows, and it ends held two seconds on the repository's name
- * and the page's address. a tall film for phones is laid out for its own shape, not cut from the wide one */
+ * and the page's address. a tall film for phones is laid out for its own shape, not cut from the wide one.
+ *
+ * its sound: the tower's beats are written down at the film's own time while the frames are made, then played on an
+ * OfflineAudioContext as long as the film (sound.js), encoded with WebCodecs' AudioEncoder (AAC, else Opus) and put
+ * in the same MP4. the sound is then on the frame, however slowly the frames were made */
 
 import { Muxer, ArrayBufferTarget } from '../vendor/mp4-muxer.mjs';
 
@@ -129,6 +133,62 @@ export async function canFilm(shape = 'wide') {
   }
   found[shape] = null;
   return null;
+}
+
+/* which sound this browser encodes into an MP4: AAC, which every player takes, else Opus. null: a silent film */
+const AUDIO = [{ codec: 'mp4a.40.2', mux: 'aac' }, { codec: 'opus', mux: 'opus' }];
+const RATE = 48000;
+async function canSound() {
+  if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') {
+    return null;
+  }
+  for (const a of AUDIO) {
+    try {
+      const r = await AudioEncoder.isConfigSupported({ codec: a.codec, sampleRate: RATE, numberOfChannels: 2, bitrate: 192000 });
+      if (r.supported) {
+        return a;
+      }
+    } catch {
+      // not this one
+    }
+  }
+  return null;
+}
+
+/* an AudioBuffer into the muxer, a tenth of a second at a time */
+async function encodeSound(buf, a, muxer) {
+  let failed = null;
+  const enc = new AudioEncoder({
+    output: (chunk, meta) => {
+      try {
+        muxer.addAudioChunk(chunk, meta);
+      } catch (e) {
+        failed = failed || e;
+      }
+    },
+    error: (e) => {
+      failed = e;
+    },
+  });
+  enc.configure({ codec: a.codec, sampleRate: buf.sampleRate, numberOfChannels: 2, bitrate: 192000 });
+  const left = buf.getChannelData(0);
+  const right = buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0);
+  const step = Math.round(buf.sampleRate / 10);
+  for (let i = 0; i < buf.length; i += step) {
+    const n = Math.min(step, buf.length - i);
+    const data = new Float32Array(n * 2);
+    data.set(left.subarray(i, i + n), 0);
+    data.set(right.subarray(i, i + n), n);
+    const ad = new AudioData({ format: 'f32-planar', sampleRate: buf.sampleRate, numberOfFrames: n, numberOfChannels: 2,
+      timestamp: Math.round((i * 1e6) / buf.sampleRate), data });
+    enc.encode(ad);
+    ad.close();
+  }
+  await enc.flush();
+  enc.close();
+  if (failed) {
+    throw failed;
+  }
 }
 
 /* where the picture goes and where the words go, for each shape. every word and the mark stay inside the part of the
@@ -374,8 +434,9 @@ function ending(ctx, L, title, web, page, a) {
 
 /* make the film. tower: tower.js's; title: owner/name; web: its address; page: this page's address; closed: the
  * repository is not public (the plaque on every frame); seconds: the
- * growing part's length; onFrame(i, n) after each frame; signal: an AbortSignal to stop. gives the MP4 as a Blob */
-export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web, page, closed = false, light = 'all', onFrame = () => {}, signal } = {}) {
+ * growing part's length; onFrame(i, n) after each frame; signal: an AbortSignal to stop; sound: sound.js's, for the
+ * film's sound (none when it is off or the browser cannot encode it). gives the MP4 as a Blob */
+export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web, page, closed = false, light = 'all', onFrame = () => {}, signal, sound = null } = {}) {
   const codec = await canFilm(shape);
   if (!codec) {
     throw new Error('this browser cannot encode H.264 video');
@@ -390,8 +451,11 @@ export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web
   acc.height = L.pic.h * SCALE;
   const actx = acc.getContext('2d');
 
+  const audio = sound && sound.on ? await canSound() : null;
   const target = new ArrayBufferTarget();
-  const muxer = new Muxer({ target, video: { codec: 'avc', width: L.w, height: L.h, frameRate: FPS }, fastStart: 'in-memory' });
+  const muxer = new Muxer({ target, video: { codec: 'avc', width: L.w, height: L.h, frameRate: FPS },
+    ...(audio ? { audio: { codec: audio.mux, numberOfChannels: 2, sampleRate: RATE } } : {}), fastStart: 'in-memory' });
+  let filmT = 0;                                     // the film's own time, in seconds, for the sound's beats
   let failed = null;
   let made = 0;                                      // frames the encoder has given back
   let onMade = null;
@@ -437,6 +501,7 @@ export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web
       throw failed;
     }
     for (let s = 0; s < SUB; s++) {
+      filmT = (index + (s + 1) / SUB) / FPS;
       tower.step(dt / SUB);
       tower.draw();
       actx.globalAlpha = 1 / (s + 1);              // the running mean: the k-th moment weighs 1/k
@@ -485,7 +550,10 @@ export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web
     for (let i = 0; i < firstFrames; i++) {
       await frame(1 / FPS, 'first');
     }
-    // then from the first commit, growing
+    // then from the first commit, growing; its beats written down for the sound
+    if (audio) {
+      sound.write(() => filmT);
+    }
     tower.play(true);
     for (let i = 0; i < growFrames; i++) {
       await frame(dtGrow, 'grow');
@@ -495,9 +563,18 @@ export async function makeFilm(tower, { shape = 'wide', seconds = 30, title, web
       await frame(1 / FPS, 'end', clamp(i / (FPS * 0.5), 0, 1));
     }
     await encoder.flush();
+    if (audio) {
+      const buf = await sound.written(n / FPS);
+      if (buf) {
+        await encodeSound(buf, audio, muxer);
+      }
+    }
     muxer.finalize();
     return new Blob([target.buffer], { type: 'video/mp4' });
   } finally {
+    if (sound) {
+      sound.unwrite();
+    }
     if (encoder.state !== 'closed') {
       encoder.close();
     }

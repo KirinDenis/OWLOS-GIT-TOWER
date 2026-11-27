@@ -37,6 +37,8 @@ code, not seen run), **docs** (read), **reasoned** (worked out, not checked). A 
   film was made.
 - [references/release-post-and-replies.md](references/release-post-and-replies.md): the post that goes with the
   film, the reply to a question, the words to use and the ones to avoid.
+- [references/sound-of-the-tower.md](references/sound-of-the-tower.md): the tower's sounds while it plays, Kenney's CC0
+  impacts and made ticks in Web Audio, held to a rain on a big history.
 
 The files:
 

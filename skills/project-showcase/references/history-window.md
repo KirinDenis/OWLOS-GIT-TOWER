@@ -360,3 +360,43 @@ one address (a phone network, an office) share those 60.
    to draw in.
 5. The BOARDS dial is the radar's own (its boards and chips from fw/versions.json); another project draws its own
    third view from what it ships, or keeps two.
+
+## The whole tower lit, as light and not as paint
+
+At the end of a play the whole tower is lit. At full brightness every thread passed the glow's threshold, the bloom
+took all of them, and the threads read as solid coloured bars, crayons rather than light [the maintainer, setting
+the radar's tower beside this one: "the original is more neon somehow, maybe the bars are thinner"]. The bars are
+not thinner there (the same `0.22 + 1.3 * sqrt(lines / most)`); the radar shows one version lit and the rest dim, so
+only a little glows. Now the whole tower lit stands at 0.6 of its colours (`WHOLE` in tower.js): in colour, under
+the glow, and only the beads and the newest light bloom.
+
+## The hour used up, explained as a picture
+
+The words "GitHub answers 60 requests an hour without a token" were right and not understood: people do not know
+there is no server, so a stopped tower reads as the page promising and not doing [the maintainer, 2026-11-27]. Now,
+when the hour runs out before the first picture, one card comes by itself (`#wait`):
+
+- a small SVG cartoon, read left to right as the story goes: "this page, in your browser" on the left, GitHub with
+  its repositories on the right (first drawn the other way round; the maintainer: people read and take in an
+  explanation left to right), a
+  dashed line between with "no server of ours between", requests (dots, SMIL animateMotion) going to GitHub and
+  stopping at a red padlock "60 an hour" with a live countdown under it (minutes and seconds to the hour's start
+  again: a time, not a promise), the line back ("the history") faint because nothing comes. Paused under
+  prefers-reduced-motion (`svg.pauseAnimations()`);
+- three ways on, waiting first: WAIT TILL 10:29, GIVE A TOKEN (then the token card), SEE A READY TOWER (the
+  showcase, opens with no requests);
+- a token said in plain words: a pass that tells GitHub you have an account, kept only in this browser (for this
+  visit in sessionStorage, or kept in localStorage if asked), sent only to api.github.com.
+
+Signing in to GitHub does not help a page without a server: GitHub's login (OAuth, the device flow too) answers
+servers, and a request to `github.com/login/device/code` from another site's page is blocked [measured]. Put away,
+the card stays away for that repository on that visit; a small "Waiting for GitHub" line stays. Opening another
+repository (or going back to one) clears both, which the old overlay did not.
+
+Said before, not after. A surprise told in advance is no surprise, and the padlock came out of nowhere. The first
+page of the commit list gives the number of the last page, so the size is known after two requests: the loader puts
+`state.plan = { commits, first }` (about a hundred a page, and the requests the first picture takes), on a first
+visit only (on a later one most of it is kept and the sum would be wrong; a test checks both). When the first
+picture and one request a commit will not fit in what is left of the hour, the reading words over the tower say so
+in time: "A big history: about 82 commits, about 114 requests to GitHub. Without a token it gives 60 an hour, so the
+first picture comes in a minute and all of it in about 1 hour, by itself ... With a token, all at once."

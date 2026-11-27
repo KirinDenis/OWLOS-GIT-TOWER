@@ -20,7 +20,7 @@ import { memoryCache } from '../src/data/cache.js';
 import { startLoading, coarseGroups, evenOrder } from '../src/data/load.js';
 import { parseHistoryText, toHistoryText, drawn, versionsFromTags } from '../src/data/history.js';
 import { checkPalette, seen, VISION } from '../src/colour.js';
-import { COLOURS, REST, GONE, partsOf, heat, HEAT_MAX, WAITING } from '../src/parts.js';
+import { CONTRAST, REST, GONE, partsOf, heat, HEAT_MAX, WAITING } from '../src/parts.js';
 import { pace, createTower } from '../src/tower.js';
 import { newerThan, addOnTop } from '../src/data/topup.js';
 import { loadFixtures, fixtureFetch, scrub } from './fixture-fetch.js';
@@ -182,7 +182,7 @@ await test('pace: quiet years are a breath, the film 12 to 75 s', () => {
 });
 
 await test('the colours apart for every kind of eyes', () => {
-  const r = checkPalette([...COLOURS, REST, GONE]);
+  const r = checkPalette([...CONTRAST, REST, GONE]);
   for (const [vision, x] of Object.entries(r)) {
     yes(x.min >= 0.08, `${vision}: ${x.min.toFixed(3)} between ${x.pair}`);
   }
@@ -334,6 +334,17 @@ await test('a big repository without a token: the list stops while the first pic
   yes(partOne.commits < N && partOne.commits >= 100, `${partOne.commits} commits read`);
   yes(partOne.compares > 0, 'no comparison asked');
   yes(partOne.remaining >= 0, `remaining ${partOne.remaining}`);
+});
+
+await test('what it will take is known from the first page, on a first visit only', async () => {
+  const cache = memoryCache();
+  const first = await load({ cache });
+  const plan = first.states.map((s) => s.plan).find(Boolean);
+  yes(plan, 'no plan on a first visit');
+  eq(plan.commits, first.last().m.commits.length, 'commits in the plan');
+  yes(plan.first >= 30, `the first picture takes ${plan.first}`);
+  const again = await load({ cache });
+  yes(!again.states.some((s) => s.plan), 'a plan on a later visit, when most of it is kept');
 });
 
 await test('a reload within ten minutes asks GitHub for nothing', async () => {

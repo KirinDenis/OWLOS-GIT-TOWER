@@ -9,6 +9,7 @@ import { startLoading } from './data/load.js';
 import { topUp } from './data/topup.js';
 import { parseHistoryText, toHistoryText, drawn } from './data/history.js';
 import { createTower } from './tower.js';
+import { createSound } from './sound.js';
 import { makeFilm, canFilm } from './video.js';
 import { heat, HEAT_MAX, WAITING } from './parts.js';
 
@@ -73,6 +74,50 @@ function settingsOpen(on) {
   $('settings').hidden = !on;
   $('opensettings').setAttribute('aria-expanded', String(on));
 }
+/* the sounds while the tower plays, on unless turned off; kept in this browser */
+const sound = createSound();
+/* browsers let a page sound only after a click or a key, and people do not guess it: until then the button asks */
+function soundShown() {
+  const asking = sound.on && !sound.awake;
+  $('sound').textContent = asking ? 'CLICK FOR SOUND' : sound.on ? 'SOUND ON' : 'SOUND OFF';
+  $('sound').classList.toggle('asking', asking);
+  $('sound').setAttribute('aria-pressed', String(sound.on));
+}
+soundShown();
+sound.onWake(soundShown);
+// the press itself wakes the audio, and the label grows shorter under the pointer, so the click may land beside
+// the button: a press on CLICK FOR SOUND does its work at once, the press and not the click
+let soundAsked = false;
+let soundDone = false;
+function soundAsk() {
+  sound.set(true);
+  if (tower) {
+    tower.playOn();                                    // something to hear at once, from the start if it had ended
+  }
+  soundShown();
+}
+$('sound').addEventListener('pointerdown', () => {
+  soundAsked = $('sound').classList.contains('asking');
+  soundDone = soundAsked;
+  if (soundAsked) {
+    soundAsk();
+  }
+});
+$('sound').addEventListener('keydown', () => {
+  soundAsked = $('sound').classList.contains('asking');
+  soundDone = false;
+});
+$('sound').addEventListener('click', () => {
+  if (soundDone) {
+    soundDone = false;
+  } else if (soundAsked) {
+    soundAsk();
+  } else {
+    sound.set(!sound.on);
+  }
+  soundAsked = false;
+  soundShown();
+});
 $('opensettings').addEventListener('click', () => {
   settingsOpen($('settings').hidden);
 });
@@ -99,7 +144,7 @@ let focusNow = { v: -1, part: -1, moved: false };
  * as it was, so an old or hand-made file does no harm */
 const OPT_KEY = 'owlos-git-tower-options';
 const FIRST = Object.freeze({ width: 'birth', skin: true, hint: true, caption: true, glow: 1, glowFrom: 0.38, dim: 0.36, turn: 1,
-  background: '#03081a', beam: true, sparks: true, names: true, labels: true, spine: 'heat', partColours: {},
+  background: '#03081a', beam: true, sparks: true, names: true, labels: true, spine: 'heat', partColours: {}, contrast: false,
   grow: 'version', atEnd: 'all', filmLight: 'all' });
 const FILE_KIND = 'owlos-git-tower-settings';
 function cleanOpts(o) {
@@ -331,6 +376,9 @@ function makeTower() {
   }
   $('towerview').classList.add('loading');
   tower = createTower($('towerview'), {
+    onBeat: (b) => {
+      sound.beat(b);
+    },
     onVersion: (vi) => {
       versionShown = vi;
       menuVersions();
@@ -524,15 +572,85 @@ function tellReading(st) {
   const first = !st.finished && !st.error && FIRST_PASSES.includes(st.phase);
   if (!first || st.held) {
     box.hidden = true;
+    $('wait').hidden = true;
     return;
   }
   const step = st.phase === 'coarse' && st.coarseTotal ? ` (${Math.min(st.coarseDone + 1, st.coarseTotal)} of ${st.coarseTotal})` : '';
+  waitShown(st);
   box.innerHTML = st.waiting
-    ? `<b>The tower is not finished yet.</b><br>GitHub answers 60 requests an hour without a token, and this hour's are used up. ` +
-      `It goes on by itself at <b>${clockOf(st.waiting)}</b>, or sooner with a token (the chip at the top).`
-    : `<b>Reading the history from GitHub</b><br>${esc(st.words)}${step}`;
-  box.hidden = false;
+    ? `<b>Waiting for GitHub</b><br>it goes on by itself at <b>${clockOf(st.waiting)}</b>`
+    : `<b>Reading the history from GitHub</b><br>${esc(st.words)}${step}${aheadOf(st)}`;
+  box.hidden = st.waiting && !$('wait').hidden;
 }
+
+/* said before it happens, not after: a history bigger than the hour, and what that means in time. a surprise told
+ * in advance is no surprise; the padlock coming out of nowhere was [the maintainer, 2026-11-27] */
+function aheadOf(st) {
+  const p = st.plan;
+  const b = st.budget;
+  if (!p || readToken() || !b.limit || b.limit > 60 || b.remaining < 0) {
+    return '';
+  }
+  const all = p.first + p.commits;                     // the first picture, then one request a commit for its files
+  if (all <= b.remaining) {
+    return '';
+  }
+  const hours = Math.ceil((all - b.remaining) / b.limit);
+  const first = p.first <= b.remaining ? 'comes in a minute' : `comes after <b>${clockOf(b.reset)}</b>`;
+  return `<span class="ahead">A big history: about ${p.commits} commits, about ${all} requests to GitHub. Without a token ` +
+    `it gives 60 an hour, so the first picture ${first} and all of it in about <b>${hours}</b> ${hours > 1 ? 'hours' : 'hour'}, ` +
+    'by itself, while this page is open or on later visits. With a token (the chip at the top), all at once.</span>';
+}
+
+/* the hour used up before the first picture: what is happening under the hood, drawn and said plainly, and three
+ * ways on. people took the plain words for the page promising and not doing [the maintainer, 2026-11-27]; a card
+ * asking for a token alone read as the page wanting something ("wants me to donate tokens or something" [a
+ * visitor, 2026-11-26]), so this one explains first and offers waiting first. once put away it stays away for this
+ * repository on this visit */
+let waitAway = '';
+let waitUntil = 0;
+/* the lock's countdown: minutes and seconds to the hour's start again, so the wait is a time and not a promise */
+setInterval(() => {
+  if ($('wait').hidden || !waitUntil) {
+    return;
+  }
+  const left = Math.max(0, Math.round((waitUntil - Date.now()) / 1000));
+  $('waitclock').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+}, 1000);
+function waitShown(st) {
+  const key = model ? model.title.toLowerCase() : '';
+  const on = Boolean(st && st.waiting) && !readToken() && waitAway !== key && $('ask').hidden;
+  if (on && $('wait').hidden) {
+    $('waittime').textContent = clockOf(st.waiting);
+    waitUntil = st.waiting;
+    $('waitclock').textContent = '';
+    const others = showcase.filter((x) => x.also !== false && x.repo.toLowerCase() !== key);
+    $('waitready').hidden = !others.length;
+    $('waitready2').innerHTML = others.map((x) => `<a href="?repo=${esc(x.repo)}">${esc(x.name || x.repo)}</a>`).join('');
+    $('waitready2').hidden = true;
+    const svg = $('wait').querySelector('svg');
+    if (svg && matchMedia('(prefers-reduced-motion: reduce)').matches && svg.pauseAnimations) {
+      svg.pauseAnimations();
+    }
+  }
+  $('wait').hidden = !on;
+}
+function waitAwayNow() {
+  waitAway = model ? model.title.toLowerCase() : '';
+  $('wait').hidden = true;
+  if (lastState) {
+    tellReading(lastState);
+  }
+}
+$('waitwait').addEventListener('click', waitAwayNow);
+$('waittoken').addEventListener('click', () => {
+  waitAwayNow();
+  askOpen(true);
+  $('token').focus();
+});
+$('waitready').addEventListener('click', () => {
+  $('waitready2').hidden = !$('waitready2').hidden;
+});
 
 /* the token or wait card */
 let lastState = null;
@@ -599,6 +717,8 @@ async function open(input, { push = true } = {}) {
   $('hello').hidden = true;
   $('go').hidden = false;
   askOpen(false);
+  $('reading').hidden = true;
+  $('wait').hidden = true;
   if (loading) {
     loading.stop();
   }
@@ -895,6 +1015,7 @@ $('filmgo').addEventListener('click', async () => {
       closed: Boolean(model.info && model.info.closed),
       light: opts.filmLight,
       signal: filming.signal,
+      sound,                                           // the film has the tower's sound, unless it is turned off
       onFrame: (i, n, made) => {
         view.dataset.words = `MAKING THE VIDEO ${Math.round((i / n) * 100)}%  ·  FRAME ${i} OF ${n}, ${made} ENCODED  ·  ${codec}`;
       },

@@ -35,7 +35,7 @@ jobs:
       - name: The page
         run: |
           mkdir -p public
-          cp -r index.html src vendor public/
+          cp -r index.html src vendor sounds public/
           bash .github/history.sh > public/history.txt || { echo "no history.txt this time" >&2; rm -f public/history.txt; }
       - name: The showcase
         run: |

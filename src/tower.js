@@ -15,7 +15,7 @@
  * time can be stepped by hand (step, draw) for the video and the tests: nothing here reads the clock but the loop */
 
 import * as THREE from '../vendor/three.module.js';
-import { partsOf, GONE, heat, WAITING, personColour } from './parts.js';
+import { partsOf, CONTRAST, GONE, heat, WAITING, personColour } from './parts.js';
 
 const R = 100;                                         // the floor's radius
 const R0 = 20;                                         // where the files begin, out from the axis
@@ -27,6 +27,8 @@ const TURN = 0.075;                                    // the tower's own slow t
 const BG = '#03081a';
 const LIT = 1;                                         // a thread's brightness in the version lit
 const DIM = 0.36;                                      // and out of it: the tower as context, still read
+const WHOLE = 0.6;                                     // the whole tower lit: in its colours, under the glow, so the
+                                                       // last version alone blooms and the threads stay lines of light
 const SPINE_R = 1.5;                                   // the spine's radius: a commit's stretch, coloured by its files
 const SPRING = 2.6;                                   // the camera's spring, rad/s, critically damped: no overshoot
 
@@ -360,7 +362,7 @@ export function createTower(box, hooks = {}) {
   let lastModel = null;
   /* how it looks, changed by options(): the page's SETTINGS, kept and shared as a file */
   const look = { glow: 1, glowFrom: 0.38, dim: DIM, background: BG, turn: 1, beam: true, sparks: true, names: true, labels: true,
-    spine: 'heat', partColours: {}, calmWheel: false, grow: 'version', atEnd: 'all' };
+    spine: 'heat', partColours: {}, contrast: false, calmWheel: false, grow: 'version', atEnd: 'all' };
   let people = [];                                     // [{ who, n, colour }], the most commits first
   let colourOf = new Map();                            // a person's name: their colour
   const shown2 = [];                                   // the names in the air: { who, ci, at, el }
@@ -508,6 +510,7 @@ export function createTower(box, hooks = {}) {
       return now.size ? now : new Set(commits.flatMap((c) => c.ops.map((o) => o[2] || o[1])));
     };
     const p = partsOf(treeFiles.length ? treeFiles : [...living()].map((path) => ({ path, size: 1 })));
+    p.parts = p.parts.map((pt, i) => (look.contrast && !pt.rest && CONTRAST[i] ? { ...pt, colour: CONTRAST[i] } : pt));
     parts = p.parts.map((pt) => (look.partColours[pt.name] ? { ...pt, colour: look.partColours[pt.name] } : pt));
     // the people: by how many commits, each a colour of their own
     {
@@ -1193,7 +1196,7 @@ export function createTower(box, hooks = {}) {
     paintedV = v;
     const held = pinned >= 0 && commits[pinned] ? new Set(commits[pinned].touch.map((t) => t.file)) : null;
     const litC = parts.map((pt) => col(pt.colour, LIT));
-    const dimC = parts.map((pt) => col(pt.colour, look.dim + (LIT - look.dim) * w));
+    const dimC = parts.map((pt) => col(pt.colour, look.dim + (WHOLE - look.dim) * w));
     if (!threads.instanceColor && segs.length) {
       threads.setColorAt(0, litC[segs[0].f.part]);
     }
@@ -1375,6 +1378,27 @@ export function createTower(box, hooks = {}) {
     wake();
   }
 
+  /* what the commits from a to b brought, for the sounds: how many files, how many taken out, a new floor among them,
+   * and the height reached */
+  function beatOf(a, b) {
+    let files = 0;
+    let gone = 0;
+    let floor = false;
+    for (let i = Math.max(0, a); i <= b; i++) {
+      const c = commits[i];
+      for (const o of c.ops || []) {
+        files++;
+        if (o[0] === 'D') {
+          gone++;
+        }
+      }
+      if (i > 0 && c.vi !== commits[i - 1].vi) {
+        floor = true;
+      }
+    }
+    return { n: b - a + 1, files, gone, floor, v: commits[b].vi, h: commits.length > 1 ? b / (commits.length - 1) : 1 };
+  }
+
   function update(dt) {
     clock += dt;
     if (playing) {
@@ -1385,8 +1409,14 @@ export function createTower(box, hooks = {}) {
       }
       if (done !== was) {
         say(commits[done]);                            // the words of the last that came: a big history brings hundreds a step
+        if (hooks.onBeat) {
+          hooks.onBeat(beatOf(was + 1, done));
+        }
       }
       if (now >= END) {
+        if (hooks.onBeat) {
+          hooks.onBeat({ end: true });
+        }
         playing = false;
         playBtn.textContent = 'PLAY AGAIN';
         turning = 20;
@@ -1913,7 +1943,7 @@ export function createTower(box, hooks = {}) {
     setModel,
     /* how it is drawn: { width: 'birth' | 'even', skin: true | false }; the tower is built again from what it has */
     options(o = {}) {
-      const before = JSON.stringify([width, skin, look.partColours]);
+      const before = JSON.stringify([width, skin, look.partColours, look.contrast]);
       if (o.width === 'birth' || o.width === 'even') {
         width = o.width;
       }
@@ -1929,7 +1959,7 @@ export function createTower(box, hooks = {}) {
       num('glowFrom', 0.05, 0.9);
       num('dim', 0.05, 1);
       num('turn', 0, 4);
-      for (const k of ['beam', 'sparks', 'names', 'labels', 'calmWheel']) {
+      for (const k of ['beam', 'sparks', 'names', 'labels', 'calmWheel', 'contrast']) {
         if (typeof o[k] === 'boolean') {
           look[k] = o[k];
         }
@@ -1956,7 +1986,7 @@ export function createTower(box, hooks = {}) {
         clearNames();
       }
       painted = '';
-      if (lastModel && JSON.stringify([width, skin, look.partColours]) !== before) {
+      if (lastModel && JSON.stringify([width, skin, look.partColours, look.contrast]) !== before) {
         setModel(lastModel);
       }
       wake();
@@ -2005,6 +2035,12 @@ export function createTower(box, hooks = {}) {
         return;
       }
       play(true);
+    },
+    /* play on, from the start if it has ended: the sound's first click, so there is something to hear */
+    playOn() {
+      if (!playing) {
+        play(now >= END);
+      }
     },
     /* nothing drawn: another repository is being opened, and the last one must not stand under its name */
     clear() {

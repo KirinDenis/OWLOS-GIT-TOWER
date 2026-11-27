@@ -6,16 +6,19 @@
 
 import { oklch } from './colour.js';
 
-/* the colours in the order the parts take them, the biggest first. the smallest OKLab distance between any two, the
- * red of a file taken out among them, is 0.08 or more for normal, protan, deutan and tritan eyes [measured,
- * tests/colour] */
-export const COLOURS = [
-  oklch(0.8, 0.13, 225),                               // cyan
-  oklch(0.8, 0.16, 67),                                // orange
-  oklch(0.72, 0.16, 269),                              // blue violet
-  oklch(0.87, 0.13, 135),                              // green
-  oklch(0.69, 0.11, 339),                              // rose
-  oklch(0.88, 0.17, 190),                              // aqua
+/* the colours in the order the parts take them, the biggest first: the first tower's neon, for most eyes */
+export const COLOURS = ['#4fc8ff', '#7dffa8', '#ffd25c', '#ff5fa8', '#ff8a5c', '#b48cff'];
+
+/* the same six told apart by every eye, a choice in the settings: near the neon hues, and the smallest OKLab distance
+ * between any two, the red of a file taken out and the grey of the rest among them, is 0.08 or more for normal,
+ * protan, deutan and tritan eyes [measured, tests/colour]. the neon set is 0.06 for deutan and tritan eyes */
+export const CONTRAST = [
+  oklch(0.77, 0.14, 232),                              // cyan
+  oklch(0.88, 0.2, 162),                               // mint
+  oklch(0.9, 0.16, 88),                                // gold
+  oklch(0.68, 0.16, 335),                              // magenta
+  oklch(0.81, 0.16, 62),                               // orange
+  oklch(0.66, 0.2, 298),                               // violet
 ];
 export const REST = oklch(0.78, 0.02, 250);            // the rest: a grey with a little blue
 export const GONE = oklch(0.66, 0.2, 22);              // a file taken out: the one red in the tower

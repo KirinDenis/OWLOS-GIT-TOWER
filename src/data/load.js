@@ -105,6 +105,9 @@ export function startLoading(source, { cache = null, onChange = () => {}, reserv
     const save = () => (cache ? cache.put(key, { raw, complete }) : null);
     await save();
     model.commits = commitsFromPages(raw);
+    // what it will take, known from the first page's links: said before the hour runs out, not after. a first visit
+    // only: on a later one most of it is in this browser and the sum would be wrong
+    state.plan = kept && kept.raw.length ? null : { commits: complete ? raw.length : pages * 100, first: (complete ? 0 : pages - 1) + FIRST_PICTURE };
     tell();
     while (!complete && raw.length < PAGES_MAX * 100) {
       // without a token, the list stops while the first picture still fits in the hour: a list of 6000 commits is 60
