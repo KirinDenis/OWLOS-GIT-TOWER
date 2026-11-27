@@ -518,6 +518,20 @@ $('showall').addEventListener('click', () => {
 /* ---- how far it got, in plain words ---- */
 const clockOf = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 function tellState(st) {
+  // a token kept in this browser and refused (expired, or deleted on GitHub): the page stood at a red line with no
+  // way on [the maintainer, after a reload]. it is forgotten, the tower goes on without one, and the words say where
+  // a new one goes. once only: without a token there is nothing more to refuse
+  if (st.error && st.error.kind === 'token' && readToken()) {
+    keepToken('', false);
+    tokenShown();
+    toast('GitHub did not take the token kept in this browser: it may have expired or been deleted on GitHub. It is ' +
+      'forgotten, and the tower goes on without one. A new one: FASTER WITH A TOKEN at the top, or SETTINGS.');
+    const r = new URLSearchParams(location.search).get('repo');
+    if (r) {
+      open(r, { push: false });
+    }
+    return;
+  }
   lastState = st;
   const b = st.budget;
   const lines = [];

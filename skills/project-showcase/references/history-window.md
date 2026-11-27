@@ -400,3 +400,9 @@ visit only (on a later one most of it is kept and the sum would be wrong; a test
 picture and one request a commit will not fit in what is left of the hour, the reading words over the tower say so
 in time: "A big history: about 82 commits, about 114 requests to GitHub. Without a token it gives 60 an hour, so the
 first picture comes in a minute and all of it in about 1 hour, by itself ... With a token, all at once."
+
+A token kept in the browser can go bad (it expired, or was deleted on GitHub). GitHub answers 401, and the page stood
+at a red "GitHub did not take the token" with nothing to press [the maintainer, after a reload of the published
+page]. Now a refused kept token is forgotten at once, the repository is opened again without one, and a note says
+what happened and where a new one goes (the chip at the top, or SETTINGS). Once only: without a token there is
+nothing left to refuse. Checked against GitHub with a made-up token: one 401, the note, the token gone, the chip there.
